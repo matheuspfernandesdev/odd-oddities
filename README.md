@@ -20,6 +20,8 @@ Os modelos preferidos e a cadeia de fallback (com limites de custo) sao configur
 - **Anti-repeticao**: `ContentHash` (SHA-256) rejeita textos duplicados exatos.
 - **Similaridade textual**: algoritmo de Jaccard sobre tokens normalizados compara o resumo com os posts dos ultimos 90 dias; similaridade >= 80% rejeita o conteudo (BR-005).
 - **Retentativas**: conteudo rejeitado re-tenta a geracao ate 3 vezes; erros transitorios de API usam retry com backoff (validacao/rejeicao de negocio nao retenta).
+- **Republicacao**: post que falhou na publicacao do Instagram (com imagem e sem registro em `Publications`) e republicado antes de gerar conteudo novo, um por execucao, do mais antigo para o mais novo (ADR-012).
+- **Token Meta**: a cada execucao o pipeline renova o token quando faltam menos de 14 dias (RF-03, ADR-006, ADR-012).
 - **Auditoria**: cada tentativa de geracao e registrada no PostgreSQL (`GenerationAttempt`).
 
 ## Acionamento Manual

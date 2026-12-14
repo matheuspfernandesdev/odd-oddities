@@ -206,4 +206,21 @@ public class ImageGenerationStepTests
             "img-a",
             Arg.Any<CancellationToken>());
     }
-}
+
+    [Fact]
+    public async Task Execute_ImageAlreadyStored_SkipsGeneration()
+    {
+        var step = CreateStep();
+        var context = NewContext();
+        context.Image = new ImageContext("0123456789abcdef0123456789abcdef", 1080, 1080, 500);
+
+        var result = await step.ExecuteAsync(context);
+
+        result.IsSuccess.Should().BeTrue();
+        context.Image.ImageObjectKey.Should().Be("0123456789abcdef0123456789abcdef");
+        await _modelSelection.DidNotReceive().GetImageChainAsync(Arg.Any<CancellationToken>());
+        await _imagePort.DidNotReceive().GenerateImageAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _objectStorage.DidNotReceive().PutObjectAsync(
+            Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }}

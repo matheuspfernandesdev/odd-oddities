@@ -17,6 +17,7 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
 {
     private readonly HttpClient _httpClient;
     private readonly MetaConfiguration _config;
+    private readonly IMetaAccessTokenProvider _tokenProvider;
     private readonly ILogger<MetaInstagramPublishingAdapter> _logger;
 
     private const string GraphApiVersion = "v26.0";
@@ -31,10 +32,12 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
     public MetaInstagramPublishingAdapter(
         HttpClient httpClient,
         IOptions<AppConfiguration> options,
+        IMetaAccessTokenProvider tokenProvider,
         ILogger<MetaInstagramPublishingAdapter> logger)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _config = options?.Value?.Meta ?? throw new ArgumentNullException(nameof(options));
+        _tokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -51,10 +54,12 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
             "Creating media container for Instagram user {InstagramUserId}",
             _config.InstagramUserId);
 
+        var accessToken = await _tokenProvider.GetAccessTokenAsync(cancellationToken);
+
         var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{_config.InstagramUserId}/media" +
                   $"?image_url={Uri.EscapeDataString(imageUrl)}" +
                   $"&caption={Uri.EscapeDataString(caption)}" +
-                  $"&access_token={Uri.EscapeDataString(_config.AccessToken)}";
+                  $"&access_token={Uri.EscapeDataString(accessToken)}";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
 
@@ -88,9 +93,11 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
             "Publishing media container: creationId={CreationId}",
             creationId);
 
+        var accessToken = await _tokenProvider.GetAccessTokenAsync(cancellationToken);
+
         var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{_config.InstagramUserId}/media_publish" +
                   $"?creation_id={Uri.EscapeDataString(creationId)}" +
-                  $"&access_token={Uri.EscapeDataString(_config.AccessToken)}";
+                  $"&access_token={Uri.EscapeDataString(accessToken)}";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
 
@@ -120,9 +127,11 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
         if (string.IsNullOrWhiteSpace(containerId))
             throw new ArgumentException("Container ID cannot be null or empty.", nameof(containerId));
 
+        var accessToken = await _tokenProvider.GetAccessTokenAsync(cancellationToken);
+
         var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{containerId}" +
                   $"?fields=status_code" +
-                  $"&access_token={Uri.EscapeDataString(_config.AccessToken)}";
+                  $"&access_token={Uri.EscapeDataString(accessToken)}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
 
@@ -159,9 +168,11 @@ public sealed class MetaInstagramPublishingAdapter : IInstagramPublishingPort
             "Checking media status: mediaId={MediaId}",
             mediaId);
 
+        var accessToken = await _tokenProvider.GetAccessTokenAsync(cancellationToken);
+
         var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{mediaId}" +
                   $"?fields=permalink" +
-                  $"&access_token={Uri.EscapeDataString(_config.AccessToken)}";
+                  $"&access_token={Uri.EscapeDataString(accessToken)}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
 

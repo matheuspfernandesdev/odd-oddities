@@ -15,6 +15,7 @@ public class PipelineOrchestratorAndRunnerTests
     private readonly ICategorySelectionPort _categorySelectionPort = Substitute.For<ICategorySelectionPort>();
     private readonly IPostRepository _postRepository = Substitute.For<IPostRepository>();
     private readonly ILogCorrelationPort _logCorrelation = Substitute.For<ILogCorrelationPort>();
+    private readonly ITokenRenewalPort _tokenRenewal = Substitute.For<ITokenRenewalPort>();
 
     public PipelineOrchestratorAndRunnerTests()
     {
@@ -42,6 +43,7 @@ public class PipelineOrchestratorAndRunnerTests
             new[] { step1, step2 },
             _categorySelectionPort,
             _postRepository,
+            _tokenRenewal,
             _logCorrelation,
             NullLogger<PipelineOrchestrator>.Instance);
 
@@ -67,6 +69,7 @@ public class PipelineOrchestratorAndRunnerTests
             new[] { step1, step2 },
             _categorySelectionPort,
             _postRepository,
+            _tokenRenewal,
             _logCorrelation,
             NullLogger<PipelineOrchestrator>.Instance);
 
@@ -89,6 +92,7 @@ public class PipelineOrchestratorAndRunnerTests
             new[] { step1 },
             _categorySelectionPort,
             _postRepository,
+            _tokenRenewal,
             _logCorrelation,
             NullLogger<PipelineOrchestrator>.Instance);
 
@@ -110,6 +114,7 @@ public class PipelineOrchestratorAndRunnerTests
             new[] { step },
             _categorySelectionPort,
             _postRepository,
+            _tokenRenewal,
             _logCorrelation,
             NullLogger<PipelineOrchestrator>.Instance);
 
@@ -144,6 +149,7 @@ public class PipelineOrchestratorAndRunnerTests
             new[] { slowStep },
             _categorySelectionPort,
             _postRepository,
+            _tokenRenewal,
             _logCorrelation,
             NullLogger<PipelineOrchestrator>.Instance);
 
@@ -171,5 +177,151 @@ public class PipelineOrchestratorAndRunnerTests
         var firstRunResult = await firstRunTask;
 
         firstRunResult.Status.Should().Be(PipelineRunStatus.Success);
+    }
+
+    private PipelineOrchestrator CreateOrchestrator(params IPipelineStep[] steps)
+        => new(
+            steps,
+            _categorySelectionPort,
+            _postRepository,
+            _tokenRenewal,
+            _logCorrelation,
+            NullLogger<PipelineOrchestrator>.Instance);
+
+    private static IPipelineStep SuccessfulStep(string name, Action<PipelineContext>? onExecute = null)
+    {
+        var step = Substitute.For<IPipelineStep>();
+        step.StepName.Returns(name);
+        step.ExecuteAsync(Arg.Any<PipelineContext>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                onExecute?.Invoke(ci.Arg<PipelineContext>());
+                return StepResult.Success();
+            });
+        return step;
+    }
+
+    private static Post PendingPost() => new()
+    {
+        Id = 23,
+        CategoryId = 7,
+        SubcategoryId = 35,
+        TextContent = "text",
+        Summary = "summary",
+        Theme = "theme",
+        ContentHash = "hash",
+        SourceUrl = "https://source",
+        Caption = "caption",
+        ImageObjectKey = "0123456789abcdef0123456789abcdef",
+        ImageWidth = 1080,
+        ImageHeight = 1080,
+        ImageBytes = 500,
+        Status = PostStatus.Failed,
+        FailureStep = FailureStep.InstagramApi,
+        FailureReason = "Publication failed: token expired"
+    };
+
+    [Fact]
+    public async Task Orchestrator_RenewsTokenBeforeRunningSteps()
+    {
+        var step = SuccessfulStep("Step1");
+        var orchestrator = CreateOrchestrator(step);
+
+        var result = await orchestrator.ExecuteAsync();
+
+        result.IsSuccess.Should().BeTrue();
+
+        Received.InOrder(() =>
+        {
+            _tokenRenewal.RenewTokenIfNeededAsync(Arg.Any<CancellationToken>());
+            step.ExecuteAsync(Arg.Any<PipelineContext>(), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Orchestrator_TokenRenewalThrows_StillRunsSteps()
+    {
+        _tokenRenewal.RenewTokenIfNeededAsync(Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new InvalidOperationException("renewal exploded"));
+
+        var step = SuccessfulStep("Step1");
+        var orchestrator = CreateOrchestrator(step);
+
+        var result = await orchestrator.ExecuteAsync();
+
+        result.IsSuccess.Should().BeTrue();
+        await step.Received(1).ExecuteAsync(Arg.Any<PipelineContext>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Orchestrator_NoPendingPost_SelectsCategoryForNewContent()
+    {
+        _postRepository.GetNextPendingPublicationAsync(Arg.Any<CancellationToken>())
+            .Returns((Post?)null);
+
+        PipelineContext? seen = null;
+        var step = SuccessfulStep("Step1", c => seen = c);
+        var orchestrator = CreateOrchestrator(step);
+
+        await orchestrator.ExecuteAsync();
+
+        await _categorySelectionPort.Received(1).SelectBalancedCategoryAsync(Arg.Any<CancellationToken>());
+        seen.Should().NotBeNull();
+        seen!.HasText.Should().BeFalse();
+        seen.HasImage.Should().BeFalse();
+        seen.Selection.CategoryName.Should().Be("Science");
+    }
+
+    [Fact]
+    public async Task Orchestrator_PendingPostExists_RepublishesItWithoutSelectingNewContent()
+    {
+        _postRepository.GetNextPendingPublicationAsync(Arg.Any<CancellationToken>())
+            .Returns(PendingPost());
+
+        PipelineContext? seen = null;
+        var step = SuccessfulStep("Step1", c => seen = c);
+        var orchestrator = CreateOrchestrator(step);
+
+        var result = await orchestrator.ExecuteAsync();
+
+        result.IsSuccess.Should().BeTrue();
+        await _categorySelectionPort.DidNotReceive().SelectBalancedCategoryAsync(Arg.Any<CancellationToken>());
+
+        seen.Should().NotBeNull();
+        seen!.HasText.Should().BeTrue();
+        seen.HasImage.Should().BeTrue();
+        seen.Text.PostId.Should().Be(23);
+        seen.Text.Caption.Should().Be("caption");
+        seen.Image.ImageObjectKey.Should().Be("0123456789abcdef0123456789abcdef");
+        seen.Selection.CategoryId.Should().Be(7);
+        seen.Selection.SubcategoryId.Should().Be(35);
+    }
+
+    [Fact]
+    public async Task Orchestrator_RepublicationFails_MarksPostFailedAgainWithNewReason()
+    {
+        var pending = PendingPost();
+        _postRepository.GetNextPendingPublicationAsync(Arg.Any<CancellationToken>()).Returns(pending);
+        _postRepository.GetByIdAsync(23, Arg.Any<CancellationToken>()).Returns(pending);
+
+        var step = Substitute.For<IPipelineStep>();
+        step.StepName.Returns("InstagramApi");
+        step.ExecuteAsync(Arg.Any<PipelineContext>(), Arg.Any<CancellationToken>())
+            .Returns(StepResult.Failure(
+                FailureStep.InstagramApi,
+                "Publication failed: still expired",
+                "HttpRequestException"));
+
+        var orchestrator = CreateOrchestrator(step);
+
+        var result = await orchestrator.ExecuteAsync();
+
+        result.IsSuccess.Should().BeFalse();
+        await _postRepository.Received(1).UpdateAsync(
+            Arg.Is<Post>(p => p.Id == 23
+                && p.Status == PostStatus.Failed
+                && p.FailureStep == FailureStep.InstagramApi
+                && p.FailureReason == "Publication failed: still expired"),
+            Arg.Any<CancellationToken>());
     }
 }

@@ -308,6 +308,7 @@ Em qualquer falha, o `Post` e marcado como `Failed` com `FailureStep`, `FailureR
 - [ADR-007 Retry com Backoff Exponencial](./adr/ADR-007-retry-backoff.md) (nao implementado)
 - [ADR-008 Selecao Dinamica de Modelos com Fallback e Budget](./adr/ADR-008-modelo-dinamico-fallback-custo.md)
 - [ADR-011 Perfil Editorial Oddity e Imagem Dirigida por Foco](./adr/ADR-011-perfil-editorial-e-foco-de-imagem.md) (MVP 2.1)
+- [ADR-012 Republicacao de Posts Pendentes e Ciclo de Vida do Token Meta](./adr/ADR-012-republicacao-e-ciclo-token-meta.md)
 
 # Stack Tecnologica
 

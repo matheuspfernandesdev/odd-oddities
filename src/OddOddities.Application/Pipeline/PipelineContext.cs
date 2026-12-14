@@ -22,6 +22,17 @@ public sealed class PipelineContext
     /// </summary>
     public decimal AccumulatedCostUsd { get; set; }
 
+    /// <summary>
+    /// True when a Post already exists for this execution (the text step has run, or the
+    /// execution republishes a stored post).
+    /// </summary>
+    public bool HasText => Text.PostId > 0;
+
+    /// <summary>
+    /// True when the Post image is already generated and stored.
+    /// </summary>
+    public bool HasImage => !string.IsNullOrEmpty(Image.ImageObjectKey);
+
     public static PipelineContext Create(
         string executionId,
         Category category,
@@ -34,6 +45,35 @@ public sealed class PipelineContext
                 subcategory.Id,
                 category.Name,
                 subcategory.Name)
+        };
+
+    /// <summary>
+    /// Creates the context for republishing a Post whose text and image already exist, so
+    /// the generation steps skip themselves and only the publication step does work.
+    /// </summary>
+    public static PipelineContext FromPendingPost(string executionId, Post post) =>
+        new()
+        {
+            ExecutionId = executionId,
+            Selection = new CategorySelection(
+                post.CategoryId,
+                post.SubcategoryId,
+                string.Empty,
+                string.Empty),
+            Text = new TextContext(
+                post.Id,
+                post.TextContent,
+                post.Summary,
+                post.Theme,
+                post.ContentHash,
+                post.SourceUrl,
+                post.Caption,
+                post.ImageFocus ?? string.Empty),
+            Image = new ImageContext(
+                post.ImageObjectKey,
+                post.ImageWidth,
+                post.ImageHeight,
+                post.ImageBytes)
         };
 }
 

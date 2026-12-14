@@ -33,6 +33,9 @@ builder.Services.Configure<AppConfiguration>(
 builder.Services.Configure<MinioConfiguration>(
     builder.Configuration.GetSection($"{AppConfiguration.SectionName}:MinIO"));
 
+builder.Services.Configure<TokenEncryptionConfiguration>(
+    builder.Configuration.GetSection($"{AppConfiguration.SectionName}:TokenEncryption"));
+
 builder.Services.AddDbContext<OddOdditiesDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");

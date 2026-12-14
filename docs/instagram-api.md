@@ -309,7 +309,7 @@ A Meta usa versionamento semantico para a Graph API. A versao atual (setembro/20
 
 ## 15. Renovacao automatica (implementada no Worker)
 
-O Worker verifica a data de expiracao e chama:
+A cada execucao do pipeline, antes de gerar ou publicar qualquer coisa, o Worker verifica o token e, quando necessario, chama:
 
 ```text
 GET https://graph.instagram.com/refresh_access_token
@@ -327,7 +327,14 @@ Resposta:
 }
 ```
 
-O Worker criptografa o novo token com AES-256-GCM e substitui o anterior.
+O Worker criptografa o novo token com AES-256-GCM, grava em `SystemSettings` (`META_ACCESS_TOKEN` e `META_TOKEN_EXPIRES_AT`) e passa a usar o token gravado em todas as chamadas da Meta.
+
+**Como funciona:**
+
+- O token de `META_ACCESS_TOKEN` (variavel de ambiente) e o ponto de partida. A validade dele e desconhecida, entao o Worker tenta renovar a cada execucao ate a Meta aceitar. A Meta so aceita tokens com mais de 24 horas.
+- Depois da primeira renovacao a validade e conhecida, e o Worker so renova quando faltam menos de 14 dias.
+- Se a renovacao falhar, o pipeline segue com o token atual e o motivo aparece no log: `Meta token refresh failed` (tente de novo depois de 24 horas) ou `Meta token is expired or invalid` (token expirado, ver secao 16).
+- `TOKEN_ENCRYPTION_KEY` aceita exatamente 32 caracteres ou um Base64 que decodifica para 32 bytes. Nao troque depois do primeiro token gravado: o token guardado deixa de ser legivel e o Worker volta a usar `META_ACCESS_TOKEN`.
 
 **Regras oficiais:**
 
@@ -340,13 +347,16 @@ O Worker criptografa o novo token com AES-256-GCM e substitui o anterior.
 
 ## 16. Reautorizacao manual (quando a renovacao automatica falha)
 
+Um token expirado nao pode ser renovado. E preciso gerar outro.
+
 1. Repita os passos 9 e 10 para gerar um novo token.
-2. Defina a variavel de ambiente `META_ACCESS_TOKEN` com o novo valor.
+2. Atualize o secret `META_ACCESS_TOKEN` no GitHub com o novo valor.
 3. Execute o deploy novamente para injetar a variavel.
-4. O Worker detectara o novo token na proxima execucao.
+4. Na proxima execucao o Worker percebe que `META_ACCESS_TOKEN` mudou, descarta o token guardado e passa a usar o novo. A renovacao automatica comeca quando o novo token completar 24 horas.
+
+Posts que falharam na publicacao enquanto o token estava invalido sao republicados automaticamente, um por execucao (ADR-012).
 
 ---
-
 ## 17. Troubleshooting
 
 | Sintoma | Causa provavel | Solucao |

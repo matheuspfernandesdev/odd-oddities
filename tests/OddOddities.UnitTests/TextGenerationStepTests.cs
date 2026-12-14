@@ -380,4 +380,20 @@ public class TextGenerationStepTests
         result.IsSuccess.Should().BeTrue();
         await _textPort.Received(2).GenerateCuriosityAsync(Arg.Any<string>(), Arg.Any<string>(), "model-a", Arg.Any<CancellationToken>());
     }
-}
+
+    [Fact]
+    public async Task Execute_PostAlreadyExists_SkipsGeneration()
+    {
+        var step = CreateStep();
+        var context = NewContext();
+        context.Text = new TextContext(23, "text", "summary", "theme", "hash", "https://src", "caption");
+
+        var result = await step.ExecuteAsync(context);
+
+        result.IsSuccess.Should().BeTrue();
+        context.Text.PostId.Should().Be(23);
+        await _modelSelection.DidNotReceive().GetTextChainAsync(Arg.Any<CancellationToken>());
+        await _textPort.DidNotReceive().GenerateCuriosityAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _postRepository.DidNotReceive().CreateAsync(Arg.Any<Post>(), Arg.Any<CancellationToken>());
+    }}

@@ -9,12 +9,15 @@ namespace OddOddities.Application.Pipeline;
 /// Orchestrates the content pipeline (RF-01) with step-level error handling (RF-11).
 /// Executes each IPipelineStep in sequence, tracking executionId, step, and outcome
 /// via structured logging. On failure, marks the Post as Failed with the appropriate FailureStep.
+/// Each execution first checks the Meta token (RF-03) and then, if a Post is waiting to be
+/// republished after an Instagram failure, republishes it instead of generating new content.
 /// </summary>
 public sealed class PipelineOrchestrator
 {
     private readonly IEnumerable<IPipelineStep> _steps;
     private readonly ICategorySelectionPort _categorySelectionPort;
     private readonly IPostRepository _postRepository;
+    private readonly ITokenRenewalPort _tokenRenewalPort;
     private readonly ILogCorrelationPort _logCorrelation;
     private readonly ILogger<PipelineOrchestrator> _logger;
 
@@ -22,19 +25,22 @@ public sealed class PipelineOrchestrator
         IEnumerable<IPipelineStep> steps,
         ICategorySelectionPort categorySelectionPort,
         IPostRepository postRepository,
+        ITokenRenewalPort tokenRenewalPort,
         ILogCorrelationPort logCorrelation,
         ILogger<PipelineOrchestrator> logger)
     {
         _steps = steps ?? throw new ArgumentNullException(nameof(steps));
         _categorySelectionPort = categorySelectionPort ?? throw new ArgumentNullException(nameof(categorySelectionPort));
         _postRepository = postRepository ?? throw new ArgumentNullException(nameof(postRepository));
+        _tokenRenewalPort = tokenRenewalPort ?? throw new ArgumentNullException(nameof(tokenRenewalPort));
         _logCorrelation = logCorrelation ?? throw new ArgumentNullException(nameof(logCorrelation));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
-    /// Executes the full pipeline: category selection, text generation, validation,
-    /// image generation, upload, and publishing.
+    /// Executes the full pipeline: token check, category selection, text generation,
+    /// validation, image generation, upload, and publishing. When a Post is pending
+    /// republication, generation is skipped and only the publication step runs.
     /// </summary>
     public async Task<PipelineExecutionResult> ExecuteAsync(CancellationToken cancellationToken = default)
     {
@@ -42,18 +48,9 @@ public sealed class PipelineOrchestrator
 
         _logger.LogInformation("Pipeline started for execution {ExecutionId}", executionId);
 
-        var (selectedCategory, selectedSubcategory) = await _categorySelectionPort
-            .SelectBalancedCategoryAsync(cancellationToken);
+        await RenewTokenAsync(cancellationToken);
 
-        var context = PipelineContext.Create(
-            executionId,
-            selectedCategory,
-            selectedSubcategory);
-
-        _logger.LogInformation(
-            "Pipeline selected category {Category}/{Subcategory}",
-            selectedCategory.Name,
-            selectedSubcategory.Name);
+        var context = await CreateContextAsync(executionId, cancellationToken);
 
         foreach (var step in _steps)
         {
@@ -141,6 +138,61 @@ public sealed class PipelineOrchestrator
 
         _logger.LogInformation("Pipeline completed successfully for execution {ExecutionId}", executionId);
         return PipelineExecutionResult.Success(executionId);
+    }
+
+    /// <summary>
+    /// Renews the Meta token when it is close to expiry (RF-03, BR-010). A renewal problem must
+    /// never block the pipeline: the current token may still be valid, and a genuinely invalid
+    /// token surfaces as a publication failure that is recorded on the Post.
+    /// </summary>
+    private async Task RenewTokenAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _tokenRenewalPort.RenewTokenIfNeededAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Meta token renewal check failed; continuing with the current token");
+        }
+    }
+
+    /// <summary>
+    /// Builds the context for this execution. A Post waiting for republication takes priority
+    /// over new content: its text and image already exist, so generation is skipped and the
+    /// run only retries the publication.
+    /// </summary>
+    private async Task<PipelineContext> CreateContextAsync(
+        string executionId,
+        CancellationToken cancellationToken)
+    {
+        var pending = await _postRepository.GetNextPendingPublicationAsync(cancellationToken);
+        if (pending is not null)
+        {
+            _logger.LogInformation(
+                "Republishing pending PostId={PostId} instead of generating new content (last failure: {FailureReason})",
+                pending.Id,
+                pending.FailureReason);
+
+            return PipelineContext.FromPendingPost(executionId, pending);
+        }
+
+        var (selectedCategory, selectedSubcategory) = await _categorySelectionPort
+            .SelectBalancedCategoryAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Pipeline selected category {Category}/{Subcategory}",
+            selectedCategory.Name,
+            selectedSubcategory.Name);
+
+        return PipelineContext.Create(
+            executionId,
+            selectedCategory,
+            selectedSubcategory);
     }
 
     private async Task MarkPostAsFailedAsync(

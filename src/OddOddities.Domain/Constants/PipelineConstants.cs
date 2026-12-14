@@ -125,6 +125,13 @@ public static class TokenConstants
     /// SystemSetting key for the Meta token expiry date.
     /// </summary>
     public const string MetaTokenExpiresAtKey = "META_TOKEN_EXPIRES_AT";
+
+    /// <summary>
+    /// SystemSetting key for the SHA-256 fingerprint of the configured token (META_ACCESS_TOKEN)
+    /// that the stored token was derived from. When the configured token changes (manual
+    /// rotation after an expiry), the stored token no longer matches and is ignored.
+    /// </summary>
+    public const string MetaTokenSourceHashKey = "META_ACCESS_TOKEN_SOURCE_HASH";
 }
 
 /// <summary>

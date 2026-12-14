@@ -64,6 +64,16 @@ public sealed class TextGenerationStep : IPipelineStep
         PipelineContext context,
         CancellationToken cancellationToken = default)
     {
+        if (context.HasText)
+        {
+            // Republication: the Post already exists, only the publication step has work to do.
+            _logger.LogInformation(
+                "Skipping text generation: PostId={PostId} already exists",
+                context.Text.PostId);
+
+            return StepResult.Success();
+        }
+
         var settings = _config.Value.ModelSelection;
 
         _logger.LogInformation(

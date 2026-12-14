@@ -63,6 +63,17 @@ public sealed class ImageGenerationStep : IPipelineStep
         var text = context.Text
             ?? throw new InvalidOperationException("ImageGenerationStep requires a Text context.");
 
+        if (context.HasImage)
+        {
+            // Republication: the image is already generated and stored.
+            _logger.LogInformation(
+                "Skipping image generation: PostId={PostId} already has image {ObjectKey}",
+                text.PostId,
+                context.Image.ImageObjectKey);
+
+            return StepResult.Success();
+        }
+
         var settings = _config.Value.ModelSelection;
 
         // imageFocus is the concrete subject of the curiosity; fall back to Theme

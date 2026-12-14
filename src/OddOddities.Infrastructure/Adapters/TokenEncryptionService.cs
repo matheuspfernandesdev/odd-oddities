@@ -10,11 +10,15 @@ namespace OddOddities.Infrastructure.Adapters;
 /// <summary>
 /// AES-256-GCM implementation of ITokenEncryptionPort (ADR-006).
 /// Encrypts and decrypts Meta tokens for secure storage in PostgreSQL.
-/// The encryption key is loaded from environment variable TOKEN_ENCRYPTION_KEY.
+/// The encryption key is loaded from environment variable TOKEN_ENCRYPTION_KEY
+/// (AppConfiguration:TokenEncryption:Key): either exactly 32 characters, or a Base64
+/// string that decodes to 32 bytes (e.g. <c>openssl rand -base64 32</c>).
 /// </summary>
 public sealed class TokenEncryptionService : ITokenEncryptionPort
 {
-    private readonly byte[] _key;
+    private const int KeySizeBytes = 32; // 256 bits
+
+    private readonly Lazy<byte[]> _key;
     private readonly ILogger<TokenEncryptionService> _logger;
 
     public TokenEncryptionService(
@@ -25,21 +29,10 @@ public sealed class TokenEncryptionService : ITokenEncryptionPort
 
         var config = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
-        if (string.IsNullOrWhiteSpace(config.Key))
-        {
-            throw new ArgumentException(
-                "Token encryption key is not configured. Set TOKEN_ENCRYPTION_KEY environment variable.",
-                nameof(config));
-        }
-
-        _key = Convert.FromBase64String(config.Key);
-
-        if (_key.Length != 32) // 256 bits
-        {
-            throw new ArgumentException(
-                $"Token encryption key must be 32 bytes (256 bits). Got {_key.Length} bytes.",
-                nameof(config));
-        }
+        // The key is validated on first use, not at construction: a misconfigured key must not
+        // prevent services that merely depend on this port from being created (the Meta token
+        // provider falls back to the configured token when decryption is unavailable).
+        _key = new Lazy<byte[]>(() => ParseKey(config.Key));
     }
 
     /// <inheritdoc />
@@ -59,7 +52,7 @@ public sealed class TokenEncryptionService : ITokenEncryptionPort
 
         byte[] ciphertext = new byte[plaintext.Length];
 
-        using var aes = new AesGcm(_key, tag.Length);
+        using var aes = new AesGcm(_key.Value, tag.Length);
         aes.Encrypt(nonce, plaintext, ciphertext, tag);
 
         // Combine nonce + tag + ciphertext for storage
@@ -99,7 +92,7 @@ public sealed class TokenEncryptionService : ITokenEncryptionPort
 
         byte[] plaintext = new byte[ciphertext.Length];
 
-        using var aes = new AesGcm(_key, tag.Length);
+        using var aes = new AesGcm(_key.Value, tag.Length);
         aes.Decrypt(nonce, ciphertext, tag, plaintext);
 
         var result = Encoding.UTF8.GetString(plaintext);
@@ -110,5 +103,43 @@ public sealed class TokenEncryptionService : ITokenEncryptionPort
             result.Length);
 
         return result;
+    }
+
+    /// <summary>
+    /// Accepts the key as exactly 32 characters (32 bytes in UTF-8, the format documented for
+    /// TOKEN_ENCRYPTION_KEY) or as Base64 that decodes to 32 bytes. The two formats cannot
+    /// overlap, because 32 bytes in Base64 always take 44 characters.
+    /// </summary>
+    private static byte[] ParseKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new InvalidOperationException(
+                "Token encryption key is not configured. Set TOKEN_ENCRYPTION_KEY " +
+                "(AppConfiguration:TokenEncryption:Key).");
+        }
+
+        var raw = Encoding.UTF8.GetBytes(key);
+        if (raw.Length == KeySizeBytes)
+        {
+            return raw;
+        }
+
+        try
+        {
+            var decoded = Convert.FromBase64String(key);
+            if (decoded.Length == KeySizeBytes)
+            {
+                return decoded;
+            }
+        }
+        catch (FormatException)
+        {
+            // Not Base64: reported below together with the accepted formats.
+        }
+
+        throw new InvalidOperationException(
+            "Token encryption key must be exactly 32 characters or a Base64 string " +
+            $"that decodes to {KeySizeBytes} bytes.");
     }
 }

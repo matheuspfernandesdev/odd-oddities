@@ -205,6 +205,12 @@ public sealed class PublicationStep : IPipelineStep
             post.PublishedAt = DateTime.UtcNow;
             post.UpdatedAt = DateTime.UtcNow;
 
+            // A republished post still carries the failure details of its previous attempt.
+            post.FailureStep = null;
+            post.FailureReason = null;
+            post.ErrorCode = null;
+            post.FailureDetails = null;
+
             await _postRepository.UpdateAsync(post, ct);
 
             await PersistPublicationAsync(publication, "PUBLISHED", "PUBLISHED", permalink);

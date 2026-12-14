@@ -152,6 +152,23 @@ public sealed class PostgresPostRepository : IPostRepository
     }
 
     /// <inheritdoc />
+    public async Task<Post?> GetNextPendingPublicationAsync(CancellationToken cancellationToken = default)
+    {
+        // A Publication row exists as soon as Meta created a media container for the post, so a
+        // post without one was never close to going live and is safe to republish. Posts whose
+        // container failed or timed out are left for manual review (they may already be live).
+        return await _context.Posts
+            .AsNoTracking()
+            .Where(p => p.Status == PostStatus.Failed
+                && p.FailureStep == FailureStep.InstagramApi
+                && p.ImageObjectKey != string.Empty
+                && !_context.Publications.Any(pub => pub.PostId == p.Id))
+            .OrderBy(p => p.UpdatedAt)
+            .ThenBy(p => p.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Post>> SearchBySummarySimilarityAsync(
         string summary,
         double threshold = 0.80,

@@ -45,6 +45,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IObjectStoragePort, MinioObjectStorageAdapter>();
         services.AddScoped<IPresignedUrlPort, PresignedUrlService>();
         services.AddSingleton<ITokenEncryptionPort, TokenEncryptionService>();
+        services.AddScoped<IMetaAccessTokenProvider, MetaAccessTokenProvider>();
         services.AddScoped<ITokenRenewalPort, TokenRenewalService>();
 
         services.AddHttpClient<ITextGenerationPort, OpenRouterTextGenerationAdapter>((sp, client) =>

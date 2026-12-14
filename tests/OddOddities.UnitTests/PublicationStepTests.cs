@@ -248,4 +248,29 @@ public class PublicationStepTests
         await _postRepository.DidNotReceive().UpdateAsync(Arg.Any<Post>(), Arg.Any<CancellationToken>());
         _post.Status.Should().Be(PostStatus.ImageProcessed);
     }
-}
+
+    [Fact]
+    public async Task Execute_RepublishedPost_ClearsPreviousFailureDetails()
+    {
+        _post.Status = PostStatus.Failed;
+        _post.FailureStep = FailureStep.InstagramApi;
+        _post.FailureReason = "Publication failed: Meta media failed with 400 (Bad Request): token expired";
+        _post.ErrorCode = nameof(HttpRequestException);
+        _post.FailureDetails = _post.FailureReason;
+
+        var step = CreateStep();
+        _instagram.GetContainerStatusAsync(ContainerId, Arg.Any<CancellationToken>()).Returns("FINISHED");
+        _instagram.PublishMediaAsync(ContainerId, Arg.Any<CancellationToken>()).Returns(MediaId);
+        _instagram.GetMediaStatusAsync(MediaId, Arg.Any<CancellationToken>())
+            .Returns(("PUBLISHED", "PUBLISHED", Permalink));
+
+        var result = await step.ExecuteAsync(NewContext());
+
+        result.IsSuccess.Should().BeTrue();
+        _post.Status.Should().Be(PostStatus.Published);
+        _post.PublishedAt.Should().NotBeNull();
+        _post.FailureStep.Should().BeNull();
+        _post.FailureReason.Should().BeNull();
+        _post.ErrorCode.Should().BeNull();
+        _post.FailureDetails.Should().BeNull();
+    }}
