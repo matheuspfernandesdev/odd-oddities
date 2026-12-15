@@ -22,6 +22,7 @@ Duas restricoes definiram o desenho:
 5. **No maximo 1 sugestao aceita por execucao**: so a primeira sugestao valida vira `Accepted`; demais sugestoes recebem `Classification = NotSuggestion` com `RejectionReason = "LIMIT_ONE_SUGGESTION_PER_RUN"` (auditoria honesta + idempotencia). Todo comentario novo e persistido (`NotSuggestion`/`Rejected`/`Accepted`) e nunca reprocessado.
 6. **Credito e reply**: `TextGenerationStep` injeta `Suggested by @{author}` na caption e liga `Post.SourceCommentSuggestionId`. Apos publicar com sucesso, o `PublicationStep` faz `ReplyToCommentAsync(commentId, "Thanks for the suggestion!")` fire-and-forget (timeout proprio de 10 s); falha de reply so gera warning e nunca falha o Post — o credito ja esta na legenda.
 7. **Nao roda em dia de video**: `CommentSuggestionStep` skipa quando `context.IsVideoRun` (a execucao de video usa legenda padrao, nao sugestao).
+8. **Classificador funcional, resiliente e com regras de seguranca (RF-30)**: a resposta da OpenRouter e lida de `choices[0].message.content` (o JSON do modelo e uma string, possivelmente com cercas markdown ou prosa). A primeira versao lia `results` na raiz da resposta e falhava sempre; os testes nao pegaram porque simulavam esse formato errado (agora ha teste com o envelope real). O step percorre a cadeia de texto (ate 3 modelos: falha de modelo, como o 429 do gemma free, avanca; todos falhando → `Skipped` e os comentarios seguem novos) e classifica no maximo 50 comentarios novos por execucao (o resto fica para a proxima). O prompt rejeita, alem de spam/elogio/opiniao/sem sentido/fora do tema/nao factual: conteudo sexual/+18, violencia grafica/gore/tortura, odio/discriminacao, assedio, autolesao, atividades ilegais/perigosas (armas, explosivos, drogas), dados pessoais, politica/conspiracao e conteudo chocante; trata o texto do comentario como dado nao confiavel (uma linha, ate 500 caracteres, entre aspas; instrucoes dentro dele sao ignoradas); na duvida, nao e sugestao. Tema e resumo devolvidos pelo modelo sao limitados a 120/500 caracteres.
 
 ## Consequencias
 
@@ -35,7 +36,7 @@ Duas restricoes definiram o desenho:
 **Negativas**
 
 - A feature so funciona de fato apos passo manual de regeneracao de token (runbook) — trabalho operacional fora do deploy.
-- Classificacao por IA pode aceitar spam/troll como sugestao (mitigado por validacao editorial, similaridade e limite de 1/execucao — risco R19).
+- Classificacao por IA pode aceitar spam/troll como sugestao (mitigado por validacao editorial, similaridade e limite de 1/execucao — risco R19). Nao ha revisao humana: o classificador (regras do item 8) e a primeira barreira e o prompt de texto (sem gore/tortura/ofensivo) a segunda.
 - Polling por API em vez de webhooks; adequado para o volume (~15 GET/execucao), mas nao escala para altissimo volume (webhooks anotado como melhoria futura).
 
 ## Alternativas consideradas

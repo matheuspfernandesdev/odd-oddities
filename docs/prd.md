@@ -667,6 +667,26 @@ Pessoas que gostam de curiosidades, fatos incomuns e conteudo visual artistico n
 
 ---
 
+# Requisitos Funcionais — MVP 2.3 (RF-30)
+
+## [x] RF-30: Classificador de comentarios funcional, resiliente e com regras de seguranca
+
+**User Story:** Como dono, quero que a classificacao de comentarios funcione de verdade em producao e ignore comentarios sem sentido, fora do tema, NSFW/+18, violentos e outros inadequados, para que so sugestoes seguras virem post.
+
+**Criterios de aceitacao:**
+
+1. `OpenRouterCommentClassificationAdapter` le a resposta como a OpenRouter a devolve: `choices[0].message.content` (string com o JSON do modelo, com ou sem cercas markdown/prosa, array nu, ids numericos ou booleanos em string) e `usage.cost` na raiz. A leitura anterior esperava `results` na raiz e falhava sempre.
+2. Falha de modelo (HTTP/429, conteudo vazio ou invalido) vira `OpenRouterModelException`; o `CommentSuggestionStep` percorre a cadeia de texto ate `MaxCommentClassificationModelAttempts = 3` modelos; todos falhando → `Skipped` sem persistir (comentarios seguem novos); cancelamento propaga; erro inesperado nao avanca para outros modelos.
+3. No maximo `MaxCommentsPerClassification = 50` comentarios novos por execucao; os demais nao sao persistidos e entram na proxima.
+4. System prompt do classificador rejeita (alem de spam, elogio, opiniao, sem sentido, fora do tema e nao factual): conteudo sexual/+18, violencia grafica/gore/tortura/detalhes de assassinatos e massacres, odio/discriminacao, assedio, autolesao, atividades ilegais ou perigosas (armas, explosivos, drogas), dados pessoais, politica/conspiracao e conteudo chocante; trata comentarios como dados nao confiaveis (ignora instrucoes escritas neles); na duvida, nao e sugestao. O escopo do perfil lista as 10 categorias.
+5. Cada comentario entra no prompt em uma linha, com ate 500 caracteres, entre aspas (quebra de linha nao forja outra entrada); `theme`/`summary` devolvidos pelo modelo sao limitados a 120/500 caracteres e sem quebras.
+6. Unit tests: envelope real (`choices`) e fixture real da OpenRouter; cercas/prosa; array nu; ids numericos; envelope sem `choices`; conteudo vazio/invalido; regras de seguranca no prompt; sanitizacao; no step, fallback entre modelos, limite de 3 modelos, erro inesperado, cancelamento e limite de 50 comentarios.
+7. `dotnet build` e `dotnet test` verdes apos o RF.
+
+**Dependencias:** RF-20.
+
+---
+
 # Requisitos Nao Funcionais
 
 ## Performance

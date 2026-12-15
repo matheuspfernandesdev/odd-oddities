@@ -312,7 +312,7 @@ Cron (PeriodicTimer)
 STEP 1 — CommentSuggestionStep  (skip se Comments.Enabled=false, dia de video, republicacao, sem posts/comentarios)
    1. Buscar ultimos 15 posts publicados com MetaMediaId
    2. GET /{mediaId}/comments por post; filtrar CommentId ja processados (CommentSuggestions)
-   3. Classificar comentarios novos via cadeia de texto (1 chamada): e sugestao? extrai {theme, summary}
+   3. Classificar ate 50 comentarios novos (1 chamada; tenta ate 3 modelos da cadeia de texto): e sugestao valida e segura (sem NSFW/+18, violencia, odio, drogas)? extrai {theme, summary}
    4. Persistir cada comentario (NotSuggestion/Rejected/Accepted); max 1 Accepted por execucao
    5. Sugestao aceita → context.Suggestion. Erro de permissao (codes 10/190/3) → Skipped + warning (fallback R14)
 

@@ -437,6 +437,150 @@ public class CommentSuggestionStepTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Execute_FirstModelFails_AdvancesToTheNextModelAndAcceptsTheSuggestion()
+    {
+        var step = CreateStep();
+        _modelSelection.GetTextChainAsync(Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<ModelDescriptor>)new[]
+            {
+                TextModel("free/rate-limited"),
+                TextModel("free/working")
+            });
+        SetupComments(Comment("c1", text: "Please cover hydrothermal vents", author: "ocean_fan"));
+
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                "free/rate-limited",
+                Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<CommentClassificationResult>>>(_ =>
+                throw new OpenRouterModelException("free/rate-limited", 429, "rate limited"));
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                "free/working",
+                Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CommentClassificationResult>)new[]
+            {
+                Classified("c1", isSuggestion: true, theme: "Hydrothermal vents", summary: "Life around deep sea vents")
+            });
+
+        var context = NewContext();
+        var result = await step.ExecuteAsync(context);
+
+        result.Outcome.Should().Be(StepOutcome.Success);
+        context.Suggestion.Should().NotBeNull();
+        context.Suggestion!.Theme.Should().Be("Hydrothermal vents");
+        HasWarning("advancing to next candidate").Should().BeTrue();
+        await _classificationPort.Received(1).ClassifyCommentsAsync(
+            Arg.Any<IReadOnlyList<MediaComment>>(), "free/rate-limited", Arg.Any<CancellationToken>());
+        await _classificationPort.Received(1).ClassifyCommentsAsync(
+            Arg.Any<IReadOnlyList<MediaComment>>(), "free/working", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_EveryModelFails_TriesAtMostThreeModelsThenSkipsWithoutPersisting()
+    {
+        var step = CreateStep();
+        _modelSelection.GetTextChainAsync(Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<ModelDescriptor>)new[]
+            {
+                TextModel("free/m1"), TextModel("free/m2"), TextModel("free/m3"),
+                TextModel("free/m4"), TextModel("free/m5")
+            });
+        SetupComments(Comment("c1"));
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<CommentClassificationResult>>>(_ =>
+                throw new OpenRouterModelException("free/any", 429, "rate limited"));
+
+        var context = NewContext();
+        var result = await step.ExecuteAsync(context);
+
+        result.Outcome.Should().Be(StepOutcome.Skipped);
+        context.Suggestion.Should().BeNull();
+        HasWarning("Comment classification failed").Should().BeTrue();
+        await _classificationPort.Received(3).ClassifyCommentsAsync(
+            Arg.Any<IReadOnlyList<MediaComment>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _classificationPort.DidNotReceive().ClassifyCommentsAsync(
+            Arg.Any<IReadOnlyList<MediaComment>>(), "free/m4", Arg.Any<CancellationToken>());
+        await _commentSuggestionRepository.DidNotReceive()
+            .CreateAsync(Arg.Any<CommentSuggestion>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_UnexpectedError_SkipsWithoutTryingTheOtherModels()
+    {
+        var step = CreateStep();
+        _modelSelection.GetTextChainAsync(Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<ModelDescriptor>)new[] { TextModel("free/m1"), TextModel("free/m2") });
+        SetupComments(Comment("c1"));
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<CommentClassificationResult>>>(_ =>
+                throw new InvalidOperationException("bug, not a model failure"));
+
+        var result = await step.ExecuteAsync(NewContext());
+
+        result.Outcome.Should().Be(StepOutcome.Skipped);
+        await _classificationPort.Received(1).ClassifyCommentsAsync(
+            Arg.Any<IReadOnlyList<MediaComment>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_CallerCancellationDuringClassification_Propagates()
+    {
+        var step = CreateStep();
+        SetupComments(Comment("c1"));
+        using var cts = new CancellationTokenSource();
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<CommentClassificationResult>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        var act = async () => await step.ExecuteAsync(NewContext(), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Execute_MoreThanFiftyNewComments_ClassifiesTheFirstFiftyAndLeavesTheRestForTheNextRun()
+    {
+        var step = CreateStep();
+        SetupComments(Enumerable.Range(1, 60).Select(i => Comment($"c{i}")).ToArray());
+        _classificationPort.ClassifyCommentsAsync(
+                Arg.Any<IReadOnlyList<MediaComment>>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<CommentClassificationResult>>(
+                call.Arg<IReadOnlyList<MediaComment>>()
+                    .Select(comment => Classified(comment.CommentId, isSuggestion: false))
+                    .ToList()));
+
+        var result = await step.ExecuteAsync(NewContext());
+
+        result.Outcome.Should().Be(StepOutcome.Success);
+        await _classificationPort.Received(1).ClassifyCommentsAsync(
+            Arg.Is<IReadOnlyList<MediaComment>>(comments =>
+                comments.Count == 50 && comments[0].CommentId == "c1" && comments[49].CommentId == "c50"),
+            Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
+        await _commentSuggestionRepository.Received(50)
+            .CreateAsync(Arg.Any<CommentSuggestion>(), Arg.Any<CancellationToken>());
+        // Not persisted, so the next run still sees them as new.
+        await _commentSuggestionRepository.DidNotReceive().CreateAsync(
+            Arg.Is<CommentSuggestion>(s => s.CommentId == "c51"),
+            Arg.Any<CancellationToken>());
+    }
+
     private sealed class CapturingLogger : ILogger<CommentSuggestionStep>
     {
         public List<(LogLevel Level, string Message)> Entries { get; } = new();

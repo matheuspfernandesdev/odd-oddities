@@ -145,6 +145,21 @@ public static class PipelineConstants
     /// step timeout on video runs, covering media_publish plus permalink polling (RF-18).
     /// </summary>
     public const int ReelsPublicationStepTimeoutMarginSeconds = 60;
+
+    /// <summary>
+    /// Maximum number of text models tried, in chain order, to classify the new comments of
+    /// a run (RF-30). A model-level failure (rate limit, transport, unusable response)
+    /// advances to the next candidate; when all fail the step is skipped and the comments
+    /// stay new for the next run.
+    /// </summary>
+    public const int MaxCommentClassificationModelAttempts = 3;
+
+    /// <summary>
+    /// Maximum number of new comments sent to the classifier in one run (RF-30). Larger
+    /// backlogs would overflow the model context and output, making every run fail; the
+    /// comments left out are not persisted, so they are picked up by the next run.
+    /// </summary>
+    public const int MaxCommentsPerClassification = 50;
 }
 
 /// <summary>

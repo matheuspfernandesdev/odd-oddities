@@ -8,7 +8,7 @@ O Worker .NET em Docker roda um pipeline que, tres vezes por semana, gera automa
 
 O pipeline (`CommentSuggestion` → `TextGeneration` → `ImageGeneration` → `VideoGeneration` → `Publication`) executado pelo `PipelineOrchestrator`. Cada execucao decide uma vez se publica **imagem** ou **video (Reels)** e publica uma unica midia; o step de midia que nao se aplica e pulado:
 
-0. **Sugestao por comentario** (MVP 2, desligada por padrao) — le os comentarios dos ultimos 15 posts e, se algum sugere um tema valido, ele vira o tema do post do dia, com o credito `Suggested by @user` na legenda. Exige a permissao `instagram_business_manage_comments` no token e `COMMENTS_ENABLED=true`.
+0. **Sugestao por comentario** (MVP 2, desligada por padrao) — le os comentarios dos ultimos 15 posts e, se algum sugere um tema valido, ele vira o tema do post do dia, com o credito `Suggested by @user` na legenda. O classificador ignora spam, elogio, opiniao, sem sentido, fora do tema e conteudo inadequado (sexual/+18, violencia grafica, odio, drogas/armas, dados pessoais, instrucoes escondidas no comentario). Exige a permissao `instagram_business_manage_comments` no token e `COMMENTS_ENABLED=true`.
 1. **Geracao de texto** — um LLM (via OpenRouter) escreve uma curiosidade factual com titulo, resumo e fonte.
 2. **Geracao de imagem** — um modelo de imagem (via OpenRouter) cria a arte correspondente, processada com ImageSharp (formato/quadrado, marca d'agua).
 2b. **Geracao de video** (MVP 2) — a cada 15 dias, no lugar da imagem, um modelo de video (via OpenRouter, 8 a 12 s, 9:16) gera o Reels, com troca de camera (outro angulo, como se fosse outra camera) a cada plano de no minimo 3 s; a primeira cena ja e a camera 1. O teto de custo por execucao de video e US$ 0,40.

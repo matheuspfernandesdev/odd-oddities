@@ -1,11 +1,14 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OddOddities.Application.Pipeline;
 using OddOddities.Application.Services;
+using OddOddities.Domain.Constants;
 using OddOddities.Domain.Entities;
 using OddOddities.Domain.Enums;
+using OddOddities.Domain.Exceptions;
 using OddOddities.Domain.Interfaces;
 using OddOddities.Domain.ValueObjects;
 
@@ -13,8 +16,11 @@ namespace OddOddities.Application.Steps;
 
 /// <summary>
 /// First pipeline step (RF-20): reads the comments of the latest published posts,
-/// classifies the new ones with one OpenRouter text call (existing free chain) and
-/// accepts at most one theme suggestion per run.
+/// classifies the new ones with one OpenRouter text call (walking the existing free chain,
+/// up to <see cref="PipelineConstants.MaxCommentClassificationModelAttempts"/> models, RF-30)
+/// and accepts at most one theme suggestion per run. At most
+/// <see cref="PipelineConstants.MaxCommentsPerClassification"/> new comments are classified per
+/// run; the others are left for the next one.
 /// <para>
 /// Short-circuits with <see cref="StepResult.Skipped"/> (RF-13) when Comments.Enabled is
 /// false, on video runs, when there are no published posts with a MetaMediaId, when there
@@ -171,6 +177,18 @@ public sealed class CommentSuggestionStep : IPipelineStep
             return StepResult.Skipped();
         }
 
+        if (newComments.Count > PipelineConstants.MaxCommentsPerClassification)
+        {
+            // RF-30: a huge backlog would overflow the classifier context/output and fail every
+            // run. The comments left out are not persisted, so the next run picks them up.
+            _logger.LogInformation(
+                "Comment suggestion step classifying {Max} of {Total} new comments; the rest wait for the next run",
+                PipelineConstants.MaxCommentsPerClassification,
+                newComments.Count);
+
+            newComments = newComments.Take(PipelineConstants.MaxCommentsPerClassification).ToList();
+        }
+
         var classifications = await ClassifyAsync(newComments, cancellationToken);
 
         if (classifications is null)
@@ -270,9 +288,12 @@ public sealed class CommentSuggestionStep : IPipelineStep
     }
 
     /// <summary>
-    /// One OpenRouter text call over the existing free chain (first candidate), classifying
-    /// the whole batch. Returns null when no suggestion can be produced this run (empty
-    /// chain or AI failure) — the caller then skips without persisting anything.
+    /// One OpenRouter text call classifying the whole batch. It walks the existing text chain
+    /// (RF-30): a model-level failure (rate limit such as the 429 of a free model, transport,
+    /// unusable answer) advances to the next candidate, up to
+    /// <see cref="PipelineConstants.MaxCommentClassificationModelAttempts"/> models. Returns
+    /// null when no suggestion can be produced this run (empty chain, every candidate failed
+    /// or an unexpected error) — the caller then skips without persisting anything.
     /// </summary>
     private async Task<IReadOnlyList<CommentClassificationResult>?> ClassifyAsync(
         IReadOnlyList<(string MediaId, MediaComment Comment)> newComments,
@@ -289,10 +310,34 @@ public sealed class CommentSuggestionStep : IPipelineStep
                 return null;
             }
 
-            return await _commentClassificationPort.ClassifyCommentsAsync(
-                newComments.Select(entry => entry.Comment).ToList(),
-                chain[0].Id,
-                cancellationToken);
+            var comments = newComments.Select(entry => entry.Comment).ToList();
+            var attempts = 0;
+
+            foreach (var candidate in chain.Take(PipelineConstants.MaxCommentClassificationModelAttempts))
+            {
+                attempts++;
+
+                try
+                {
+                    return await _commentClassificationPort.ClassifyCommentsAsync(
+                        comments,
+                        candidate.Id,
+                        cancellationToken);
+                }
+                catch (Exception ex) when (IsModelLevelFailure(ex, cancellationToken))
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Comment classification failed on model {ModelId} (attempt {Attempt}): advancing to next candidate",
+                        candidate.Id,
+                        attempts);
+                }
+            }
+
+            _logger.LogWarning(
+                "Comment classification failed — continuing without a suggestion ({Attempts} model(s) tried)",
+                attempts);
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -303,6 +348,21 @@ public sealed class CommentSuggestionStep : IPipelineStep
             _logger.LogWarning(ex, "Comment classification failed — continuing without a suggestion");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Model-level failures (API/transport/unusable answer) advance the fallback chain.
+    /// Caller cancellation always propagates.
+    /// </summary>
+    private static bool IsModelLevelFailure(Exception ex, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return false;
+
+        return ex is OpenRouterModelException
+            or HttpRequestException
+            or TaskCanceledException
+            or JsonException;
     }
 
     /// <summary>

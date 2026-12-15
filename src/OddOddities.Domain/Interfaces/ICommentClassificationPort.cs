@@ -2,8 +2,9 @@ namespace OddOddities.Domain.Interfaces;
 
 /// <summary>
 /// Port for classifying Instagram comments with an LLM in a single call (RF-20).
-/// The model id is resolved by the caller (first candidate of the existing text
-/// fallback chain — GetTextChainAsync), so classification rides the free models.
+/// The model id is resolved by the caller, which walks the existing text fallback chain
+/// (GetTextChainAsync) and tries the next candidate when a model fails (RF-30), so
+/// classification rides the free models.
 /// </summary>
 public interface ICommentClassificationPort
 {
