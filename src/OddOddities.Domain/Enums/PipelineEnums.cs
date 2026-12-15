@@ -22,7 +22,10 @@ public enum FailureStep
     ImageGeneration = 2,
     ImageStorage = 3,
     Database = 4,
-    InstagramApi = 5
+    InstagramApi = 5,
+    VideoGeneration = 6,
+    VideoStorage = 7,
+    CommentModeration = 8
 }
 
 /// <summary>
@@ -33,4 +36,14 @@ public enum AttemptStatus
     Success = 0,
     Rejected = 1,
     Error = 2
+}
+
+/// <summary>
+/// Represents the classification of a read Instagram comment (RF-19).
+/// </summary>
+public enum CommentClassification
+{
+    NotSuggestion = 0,
+    Rejected = 1,
+    Accepted = 2
 }

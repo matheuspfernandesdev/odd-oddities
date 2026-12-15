@@ -150,6 +150,51 @@ namespace OddOddities.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OddOddities.Domain.Entities.CommentSuggestion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AuthorUsername")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("Classification")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CommentId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("CommentText")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("MediaId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommentId")
+                        .IsUnique();
+
+                    b.ToTable("CommentSuggestions", (string)null);
+                });
+
             modelBuilder.Entity("OddOddities.Domain.Entities.GenerationAttempt", b =>
                 {
                     b.Property<long>("Id")
@@ -263,6 +308,9 @@ namespace OddOddities.Infrastructure.Migrations
                     b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long?>("SourceCommentSuggestionId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("SourceUrl")
                         .IsRequired()
                         .HasColumnType("text");
@@ -290,11 +338,23 @@ namespace OddOddities.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long?>("VideoBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("VideoDurationSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VideoObjectKey")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ContentHash");
 
                     b.HasIndex("PublishedAt");
+
+                    b.HasIndex("SourceCommentSuggestionId");
 
                     b.HasIndex("SubcategoryId");
 
@@ -949,6 +1009,10 @@ namespace OddOddities.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("OddOddities.Domain.Entities.CommentSuggestion", "SourceCommentSuggestion")
+                        .WithMany()
+                        .HasForeignKey("SourceCommentSuggestionId");
+
                     b.HasOne("OddOddities.Domain.Entities.Subcategory", "Subcategory")
                         .WithMany("Posts")
                         .HasForeignKey("SubcategoryId")
@@ -956,6 +1020,8 @@ namespace OddOddities.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+
+                    b.Navigation("SourceCommentSuggestion");
 
                     b.Navigation("Subcategory");
                 });

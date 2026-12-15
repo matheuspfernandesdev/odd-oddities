@@ -188,12 +188,14 @@ O Worker usa uma **access key de servico** (nao o root, nao `minioadmin`) com re
 | `SCHEDULE_HOUR_UTC` | `17` | Hora UTC do post |
 | `SCHEDULE_TIMEZONE` | `Eastern Standard Time` | Fus horario do calculo |
 | `SCHEDULE_DAYS` | `TUE,THU,SAT` | Dias da semana (MON..SUN, separados por virgula) |
+| `COMMENTS_ENABLED` | `false` (ou vazio) | MVP 2: liga a leitura de comentarios e as sugestoes de tema. Mude para `true` so depois que o `META_ACCESS_TOKEN` tiver a permissao `instagram_business_manage_comments` (ver `docs/instagram-api.md`, secao 13c). Vazio equivale a `false` |
 
 ### Explicacao
 
 - **`TEXT_MODEL_ID` / `IMAGE_MODEL_ID`**: modelos **preferidos** do OpenRouter. Se falharem, o Worker busca o catalogo dinamico (`GET /models`) e tenta os proximos candidatos free/baratos dentro dos tetos de `ModelSelection` (ver `docs/adr/ADR-008-modelo-dinamico-fallback-custo.md`). Catalogo: https://openrouter.ai/models
 - **`SCHEDULE_TIMEZONE`**: exemplos validos - `Eastern Standard Time`, `America/Sao_Paulo`, `UTC`
 - **`SCHEDULE_DAYS`**: ex. `TUE,THU,SAT` = terca, quinta e sabado
+- **`COMMENTS_ENABLED`**: precisa ser **Variable** (nao Secret), porque o workflow le `vars.COMMENTS_ENABLED`. As demais configuracoes do MVP 2 (`VIDEO_*`, `COMMENTS_LOOKBACK_POSTS`) usam os defaults do `docker-compose.yml` e nao passam pelo workflow.
 
 ---
 
@@ -341,7 +343,7 @@ docker compose logs
 - [ ] `STORAGE_DOMAIN` (`s3.binaryten.com.br`)
 - [ ] `TOKEN_ENCRYPTION_KEY`
 
-### GitHub - Variables (8)
+### GitHub - Variables (9)
 - [ ] `VPS_HOST`
 - [ ] `VPS_USER`
 - [ ] `VPS_DEPLOY_PATH`
@@ -350,6 +352,7 @@ docker compose logs
 - [ ] `SCHEDULE_HOUR_UTC`
 - [ ] `SCHEDULE_TIMEZONE`
 - [ ] `SCHEDULE_DAYS`
+- [ ] `COMMENTS_ENABLED` (opcional; vazio = desligado)
 
 ### Deploy
 - [ ] Workflow **Deploy to VPS** executado com sucesso

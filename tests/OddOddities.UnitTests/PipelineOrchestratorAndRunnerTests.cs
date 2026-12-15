@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using OddOddities.Application.Pipeline;
 using OddOddities.Application.Ports;
 using OddOddities.Domain.Entities;
 using OddOddities.Domain.Enums;
 using OddOddities.Domain.Interfaces;
+using OddOddities.Domain.ValueObjects;
 
 namespace OddOddities.UnitTests;
 
@@ -16,6 +18,7 @@ public class PipelineOrchestratorAndRunnerTests
     private readonly IPostRepository _postRepository = Substitute.For<IPostRepository>();
     private readonly ILogCorrelationPort _logCorrelation = Substitute.For<ILogCorrelationPort>();
     private readonly ITokenRenewalPort _tokenRenewal = Substitute.For<ITokenRenewalPort>();
+    private readonly ISchedulerPort _scheduler = Substitute.For<ISchedulerPort>();
 
     public PipelineOrchestratorAndRunnerTests()
     {
@@ -44,7 +47,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
         var result = await orchestrator.ExecuteAsync();
@@ -70,7 +75,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
         var result = await orchestrator.ExecuteAsync();
@@ -93,7 +100,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
         var result = await orchestrator.ExecuteAsync();
@@ -115,7 +124,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
         var serviceProvider = Substitute.For<IServiceProvider>();
@@ -150,7 +161,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
         var serviceProvider = Substitute.For<IServiceProvider>();
@@ -185,7 +198,9 @@ public class PipelineOrchestratorAndRunnerTests
             _categorySelectionPort,
             _postRepository,
             _tokenRenewal,
+            _scheduler,
             _logCorrelation,
+            Options.Create(new AppConfiguration()),
             NullLogger<PipelineOrchestrator>.Instance);
 
     private static IPipelineStep SuccessfulStep(string name, Action<PipelineContext>? onExecute = null)

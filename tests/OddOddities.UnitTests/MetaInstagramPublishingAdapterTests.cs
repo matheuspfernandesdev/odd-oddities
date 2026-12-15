@@ -50,6 +50,23 @@ public class MetaInstagramPublishingAdapterTests
     }
 
     [Fact]
+    public async Task ReelsAndCommentCalls_UseTheTokenFromTheProviderInsteadOfTheConfiguredOne()
+    {
+        // ADR-012: every call must use the provider's (renewed) token. Reels and comments used
+        // the configured token directly before the MVP 2 merge, so they would break once it expires.
+        _handler.Body = """{"id":"123","data":[]}""";
+        var adapter = CreateAdapter();
+
+        await adapter.CreateReelsContainerAsync("https://vid.example.com/a.mp4", "caption");
+        await adapter.GetCommentsAsync("media-1");
+        await adapter.ReplyToCommentAsync("comment-1", "Thanks for the suggestion!");
+
+        _handler.Requests.Should().HaveCount(3);
+        _handler.Requests.Should().OnlyContain(u => u.Query.Contains("access_token=provider-token"));
+        _handler.Requests.Should().NotContain(u => u.Query.Contains("configured-token"));
+    }
+
+    [Fact]
     public async Task RefreshAccessToken_UsesTheGivenTokenAndReturnsTheRenewedOne()
     {
         _handler.Body = """{"access_token":"renewed-token","token_type":"bearer","expires_in":5183944}""";

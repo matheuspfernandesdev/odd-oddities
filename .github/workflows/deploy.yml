@@ -82,6 +82,7 @@ jobs:
           SCHEDULE_HOUR_UTC=${{ vars.SCHEDULE_HOUR_UTC }}
           SCHEDULE_TIMEZONE=${{ vars.SCHEDULE_TIMEZONE }}
           SCHEDULE_DAYS=${{ vars.SCHEDULE_DAYS }}
+          COMMENTS_ENABLED=${{ vars.COMMENTS_ENABLED }}
           ENVEOF
             chmod 600 .env
 

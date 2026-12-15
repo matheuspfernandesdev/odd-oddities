@@ -21,12 +21,14 @@ namespace OddOddities.Application.Steps;
 /// content rejections retry on the same model up to PipelineConstants.MaxGenerationAttempts.
 /// Transient API errors (408/429/5xx/timeouts) retry on the same model with
 /// exponential backoff (ADR-007) before advancing the fallback chain.
-/// Cost is estimated pre-call against ModelSelection.MaxCostPerRunUsd and actual usage
-/// is accumulated on the pipeline context. Every attempt is persisted to GenerationAttempt.
+/// Cost is estimated pre-call against PipelineContext.CostCeilingUsd (resolved once per
+/// run by the orchestrator: ModelSelection.MaxCostPerRunUsd for image runs,
+/// MaxCostPerVideoRunUsd for video runs) and actual usage is accumulated on the
+/// pipeline context. Every attempt is persisted to GenerationAttempt.
 /// Business rules: BR-001 (factual content), BR-002 (TextContent <=
 /// MaxCaptionContentLength, default 1600), BR-004 (ContentHash duplicate),
-/// BR-005 (similarity threshold). The final caption (content + source) must also fit
-/// Instagram's limit of PipelineConstants.InstagramMaxCaptionLength chars (2200),
+/// BR-005 (similarity threshold). The final caption (content + credit + source) must also
+/// fit Instagram's limit of PipelineConstants.InstagramMaxCaptionLength chars (2200),
 /// otherwise the attempt is rejected with CAPTION_TOO_LONG.
 /// </summary>
 public sealed class TextGenerationStep : IPipelineStep
@@ -36,6 +38,7 @@ public sealed class TextGenerationStep : IPipelineStep
     private readonly IPostRepository _postRepository;
     private readonly IGenerationAttemptRepository _generationAttemptRepository;
     private readonly IModelSelectionService _modelSelection;
+    private readonly ICommentSuggestionRepository _commentSuggestionRepository;
     private readonly IOptions<AppConfiguration> _config;
     private readonly ILogger<TextGenerationStep> _logger;
 
@@ -47,6 +50,7 @@ public sealed class TextGenerationStep : IPipelineStep
         IPostRepository postRepository,
         IGenerationAttemptRepository generationAttemptRepository,
         IModelSelectionService modelSelection,
+        ICommentSuggestionRepository commentSuggestionRepository,
         IOptions<AppConfiguration> config,
         ILogger<TextGenerationStep> logger)
     {
@@ -55,6 +59,7 @@ public sealed class TextGenerationStep : IPipelineStep
         _postRepository = postRepository ?? throw new ArgumentNullException(nameof(postRepository));
         _generationAttemptRepository = generationAttemptRepository ?? throw new ArgumentNullException(nameof(generationAttemptRepository));
         _modelSelection = modelSelection ?? throw new ArgumentNullException(nameof(modelSelection));
+        _commentSuggestionRepository = commentSuggestionRepository ?? throw new ArgumentNullException(nameof(commentSuggestionRepository));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -73,8 +78,6 @@ public sealed class TextGenerationStep : IPipelineStep
 
             return StepResult.Success();
         }
-
-        var settings = _config.Value.ModelSelection;
 
         _logger.LogInformation(
             "Starting text generation for {Category}/{Subcategory}",
@@ -107,17 +110,17 @@ public sealed class TextGenerationStep : IPipelineStep
                 if (!ModelCostEstimator.FitsBudget(
                         context.AccumulatedCostUsd,
                         estimatedCost,
-                        settings.MaxCostPerRunUsd))
+                        context.CostCeilingUsd))
                 {
                     _logger.LogError(
                         "Text generation budget exceeded: accumulated={Accumulated} + estimated={Estimated} > max={Max}",
                         context.AccumulatedCostUsd,
                         estimatedCost,
-                        settings.MaxCostPerRunUsd);
+                        context.CostCeilingUsd);
 
                     return StepResult.Failure(
                         FailureStep.TextGeneration,
-                        $"Text generation budget exceeded: {context.AccumulatedCostUsd} + {estimatedCost} > {settings.MaxCostPerRunUsd} USD",
+                        $"Text generation budget exceeded: {context.AccumulatedCostUsd} + {estimatedCost} > {context.CostCeilingUsd} USD",
                         "BUDGET_EXCEEDED");
                 }
 
@@ -126,11 +129,23 @@ public sealed class TextGenerationStep : IPipelineStep
 
                 TextGenerationResult result;
 
+                // RF-21 AC1: when an accepted comment suggestion is present, generate from
+                // the suggestion's theme/summary instead of the selected category/subcategory.
+                // The suggestion is captured per-iteration so a rejection (below) can clear
+                // context.Suggestion and let the same attempt loop fall back to the normal flow.
+                var suggestion = context.Suggestion;
+                var generationCategory = suggestion is not null
+                    ? suggestion.Theme
+                    : context.Selection.CategoryName;
+                var generationSubcategory = suggestion is not null
+                    ? suggestion.Summary
+                    : context.Selection.SubcategoryName;
+
                 try
                 {
                     result = await _textGenerationPort.GenerateCuriosityAsync(
-                        context.Selection.CategoryName,
-                        context.Selection.SubcategoryName,
+                        generationCategory,
+                        generationSubcategory,
                         candidate.Id,
                         cancellationToken);
                 }
@@ -233,10 +248,24 @@ public sealed class TextGenerationStep : IPipelineStep
 
                     lastRejectionCode = "TEXT_TOO_LONG";
                     lastRejectionReason = "TextContent exceeds max length";
+
+                    if (suggestion is not null &&
+                        await TryRejectSuggestionAndFallbackAsync(
+                            context, suggestion, "TEXT_TOO_LONG", cancellationToken))
+                    {
+                        attemptNumber--;
+                        modelContentAttempts--;
+                    }
+
                     continue;
                 }
 
-                var caption = $"{result.TextContent}\n\nSource: {result.SourceUrl}";
+                // RF-21 AC4: a comment suggestion adds a "Suggested by @user" credit between the
+                // text and the source line. The credit counts toward Instagram's caption limit,
+                // so the caption is built once, here, before the length check.
+                var caption = suggestion is not null
+                    ? $"{result.TextContent}\n\nSuggested by @{suggestion.AuthorUsername}\n\nSource: {result.SourceUrl}"
+                    : $"{result.TextContent}\n\nSource: {result.SourceUrl}";
 
                 if (caption.Length > PipelineConstants.InstagramMaxCaptionLength)
                 {
@@ -261,6 +290,15 @@ public sealed class TextGenerationStep : IPipelineStep
 
                     lastRejectionCode = "CAPTION_TOO_LONG";
                     lastRejectionReason = "Caption exceeds Instagram max length";
+
+                    if (suggestion is not null &&
+                        await TryRejectSuggestionAndFallbackAsync(
+                            context, suggestion, "CAPTION_TOO_LONG", cancellationToken))
+                    {
+                        attemptNumber--;
+                        modelContentAttempts--;
+                    }
+
                     continue;
                 }
 
@@ -294,6 +332,15 @@ public sealed class TextGenerationStep : IPipelineStep
 
                     lastRejectionCode = "HASH_DUPLICATE";
                     lastRejectionReason = "ContentHash duplicate detected";
+
+                    if (suggestion is not null &&
+                        await TryRejectSuggestionAndFallbackAsync(
+                            context, suggestion, "HASH_DUPLICATE", cancellationToken))
+                    {
+                        attemptNumber--;
+                        modelContentAttempts--;
+                    }
+
                     continue;
                 }
 
@@ -321,7 +368,29 @@ public sealed class TextGenerationStep : IPipelineStep
 
                     lastRejectionCode = "SUMMARY_SIMILAR";
                     lastRejectionReason = "Summary similarity detected";
+
+                    if (suggestion is not null &&
+                        await TryRejectSuggestionAndFallbackAsync(
+                            context, suggestion, "SUMMARY_SIMILAR", cancellationToken))
+                    {
+                        attemptNumber--;
+                        modelContentAttempts--;
+                    }
+
                     continue;
+                }
+
+                // RF-21 AC3: attach the source suggestion id when this text originated from a
+                // comment suggestion (the caption credit was already added above).
+                long? sourceCommentSuggestionId = null;
+
+                if (suggestion is not null)
+                {
+                    var suggestionEntity = await _commentSuggestionRepository.GetByCommentIdAsync(
+                        suggestion.CommentId,
+                        cancellationToken);
+
+                    sourceCommentSuggestionId = suggestionEntity?.Id;
                 }
 
                 var post = new Post
@@ -335,6 +404,7 @@ public sealed class TextGenerationStep : IPipelineStep
                     ContentHash = contentHash,
                     SourceUrl = result.SourceUrl,
                     Status = PostStatus.Generated,
+                    SourceCommentSuggestionId = sourceCommentSuggestionId,
                     Caption = caption
                 };
 
@@ -424,6 +494,59 @@ public sealed class TextGenerationStep : IPipelineStep
             or HttpRequestException
             or TaskCanceledException
             or InvalidOperationException;
+    }
+
+    /// <summary>
+    /// RF-21 AC2: when text generated from a comment suggestion is rejected by editorial
+    /// validation (length/hash/similarity), marks the persisted <see cref="CommentSuggestion"/>
+    /// as Rejected with the same reason and clears <see cref="PipelineContext.Suggestion"/> so
+    /// the current attempt loop falls back to the normal category flow. The suggestion attempt
+    /// does not consume one of the BR-006 generation attempts, so the caller rolls back its
+    /// attempt counters when this returns true. Returns true when the fallback was armed.
+    /// </summary>
+    private async Task<bool> TryRejectSuggestionAndFallbackAsync(
+        PipelineContext context,
+        SuggestionContext suggestion,
+        string rejectionReason,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var entity = await _commentSuggestionRepository.GetByCommentIdAsync(
+                suggestion.CommentId,
+                cancellationToken);
+
+            if (entity is not null)
+            {
+                entity.Classification = CommentClassification.Rejected;
+                entity.RejectionReason = rejectionReason;
+                await _commentSuggestionRepository.UpdateAsync(entity, cancellationToken);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Suggestion for CommentId {CommentId} rejected ({Reason}) but no persisted row was found to mark Rejected",
+                    suggestion.CommentId,
+                    rejectionReason);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Marking the suggestion Rejected must never break the fallback to the normal flow.
+            _logger.LogWarning(
+                ex,
+                "Failed to mark suggestion for CommentId {CommentId} as Rejected ({Reason}); falling back to category flow anyway",
+                suggestion.CommentId,
+                rejectionReason);
+        }
+
+        _logger.LogWarning(
+            "Comment suggestion by @{Author} rejected ({Reason}); falling back to the normal category flow",
+            suggestion.AuthorUsername,
+            rejectionReason);
+
+        context.Suggestion = null;
+        return true;
     }
 
     private async Task RecordAttemptAsync(

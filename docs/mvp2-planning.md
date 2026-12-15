@@ -422,7 +422,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 > **Atenção ao `/implement-all-prd`:** este documento (`mvp2-planning.md`) não é lido pelo command — ele extrai RFs apenas de `docs/prd.md`. Após implementar/copiar esta seção para o `prd.md` (ou ajustar o command), os RFs abaixo são implementados **nesta ordem**; cada um compila e testa isoladamente.
 
-## [ ] RF-13: Outcome Skipped no pipeline
+## [x] RF-13: Outcome Skipped no pipeline
 
 **User Story:** Como dono, quero que steps que não se aplicam à execução sejam pulados sem falhar o pipeline, para que a decisão vídeo/imagem conviva com o foreach sequencial atual.
 
@@ -440,7 +440,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-14: Colunas e constantes de vídeo no Post
+## [x] RF-14: Colunas e constantes de vídeo no Post
 
 **User Story:** Como dono, quero persistir os metadados do vídeo gerado no Post, para auditoria e para a regra de intervalo do RF-15.
 
@@ -460,7 +460,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-15: Decisão de modalidade por execução (imagem vs vídeo)
+## [x] RF-15: Decisão de modalidade por execução (imagem vs vídeo)
 
 **User Story:** Como dono, quero que cada execução decida uma única vez se gera vídeo ou imagem, para que a cadência "1 vídeo a cada 15 dias" seja automática.
 
@@ -480,7 +480,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-16: Cadeia de modelos de vídeo (catálogo dinâmico)
+## [x] RF-16: Cadeia de modelos de vídeo (catálogo dinâmico)
 
 **User Story:** Como dono, quero a cadeia de modelos de vídeo seguindo o padrão ADR-008, para pagar o mínimo por segundo dentro dos tetos.
 
@@ -499,7 +499,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-17: Geração de vídeo via OpenRouter (assíncrono)
+## [x] RF-17: Geração de vídeo via OpenRouter (assíncrono)
 
 **User Story:** Como dono, quero gerar MP4s verticais curtos via API assíncrona da OpenRouter, para publicar Reels sem intervenção.
 
@@ -519,7 +519,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-18: Publicação de Reels e configuração/deploy
+## [x] RF-18: Publicação de Reels e configuração/deploy
 
 **User Story:** Como dono, quero que o vídeo seja publicado como Reels pela mesma Meta Graph API e que a nova config chegue por env vars no padrão do projeto, para o deploy de produção funcionar sem mudanças manuais.
 
@@ -539,7 +539,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-19: Cadeia de comentários — port, entidade e persistência
+## [x] RF-19: Cadeia de comentários — port, entidade e persistência
 
 **User Story:** Como dono, quero ler e registrar comentários com idempotência por CommentId, para nunca processar o mesmo comentário duas vezes.
 
@@ -560,7 +560,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-20: CommentSuggestionStep — classificação IA e decisão
+## [x] RF-20: CommentSuggestionStep — classificação IA e decisão
 
 **User Story:** Como dono, quero que comentários que sugerem temas virem input do post do dia, com classificação por IA e no máximo 1 sugestão por execução.
 
@@ -583,7 +583,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-21: TextGenerationStep com tema sugerido e crédito ao autor
+## [x] RF-21: TextGenerationStep com tema sugerido e crédito ao autor
 
 **User Story:** Como dono, quero que o post do dia use o tema da sugestão quando houver, com crédito `Suggested by @user` na legenda.
 
@@ -601,7 +601,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-22: Reply pós-publicação e feature flag de comentários
+## [x] RF-22: Reply pós-publicação e feature flag de comentários
 
 **User Story:** Como dono, quero agradecer o autor da sugestão depois de publicar, sem que uma falha de reply afete a publicação.
 
@@ -620,7 +620,7 @@ Revisão do planejamento contra o código atual (`PipelineOrchestrator`, `StepRe
 
 ---
 
-## [ ] RF-23: Documentação e ADRs do MVP 2
+## [x] RF-23: Documentação e ADRs do MVP 2
 
 **User Story:** Como dono, quero a documentação atualizada refletindo o MVP 2 implementado, para manter o repositório como portfólio coerente.
 

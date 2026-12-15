@@ -88,6 +88,9 @@ public class PostConfiguration : IEntityTypeConfiguration<Post>
             .HasMaxLength(255)
             .IsRequired();
 
+        builder.Property(p => p.VideoObjectKey)
+            .HasMaxLength(255);
+
         builder.Property(p => p.ImageWidth)
             .HasDefaultValue(1080);
 
@@ -120,6 +123,12 @@ public class PostConfiguration : IEntityTypeConfiguration<Post>
         builder.HasOne(p => p.Subcategory)
             .WithMany(s => s.Posts)
             .HasForeignKey(p => p.SubcategoryId);
+
+        // RF-19: nullable FK for traceability of posts generated from a comment suggestion.
+        builder.HasOne(p => p.SourceCommentSuggestion)
+            .WithMany()
+            .HasForeignKey(p => p.SourceCommentSuggestionId)
+            .OnDelete(DeleteBehavior.ClientSetNull);
 
         builder.HasIndex(p => new { p.Status, p.CreatedAt });
         builder.HasIndex(p => new { p.CategoryId, p.SubcategoryId, p.PublishedAt });
@@ -240,5 +249,41 @@ public class PostAuditConfiguration : IEntityTypeConfiguration<PostAudit>
             .HasForeignKey(pa => pa.PostId);
 
         builder.HasIndex(pa => new { pa.PostId, pa.ChangedAt });
+    }
+}
+
+public class CommentSuggestionConfiguration : IEntityTypeConfiguration<CommentSuggestion>
+{
+    public void Configure(EntityTypeBuilder<CommentSuggestion> builder)
+    {
+        builder.ToTable("CommentSuggestions");
+
+        builder.HasKey(cs => cs.Id);
+
+        builder.Property(cs => cs.CommentId)
+            .HasMaxLength(120)
+            .IsRequired();
+
+        builder.Property(cs => cs.MediaId)
+            .HasMaxLength(120)
+            .IsRequired();
+
+        builder.Property(cs => cs.AuthorUsername)
+            .HasMaxLength(120)
+            .IsRequired();
+
+        builder.Property(cs => cs.CommentText)
+            .HasColumnType("text")
+            .IsRequired();
+
+        builder.Property(cs => cs.Classification)
+            .HasConversion<int>();
+
+        builder.Property(cs => cs.RejectionReason)
+            .HasMaxLength(255);
+
+        // RF-19: idempotency — a comment is never processed twice.
+        builder.HasIndex(cs => cs.CommentId)
+            .IsUnique();
     }
 }

@@ -6,11 +6,13 @@ O Worker .NET em Docker roda um pipeline que, tres vezes por semana, gera automa
 
 ## Como funciona
 
-O pipeline (`TextGeneration` → `ImageGeneration` → `Publication`) executado pelo `PipelineOrchestrator`:
+O pipeline (`CommentSuggestion` → `TextGeneration` → `ImageGeneration` → `VideoGeneration` → `Publication`) executado pelo `PipelineOrchestrator`. Cada execucao decide uma vez se publica **imagem** ou **video (Reels)** e publica uma unica midia; o step de midia que nao se aplica e pulado:
 
+0. **Sugestao por comentario** (MVP 2, desligada por padrao) — le os comentarios dos ultimos 15 posts e, se algum sugere um tema valido, ele vira o tema do post do dia, com o credito `Suggested by @user` na legenda. Exige a permissao `instagram_business_manage_comments` no token e `COMMENTS_ENABLED=true`.
 1. **Geracao de texto** — um LLM (via OpenRouter) escreve uma curiosidade factual com titulo, resumo e fonte.
 2. **Geracao de imagem** — um modelo de imagem (via OpenRouter) cria a arte correspondente, processada com ImageSharp (formato/quadrado, marca d'agua).
-3. **Publicacao** — a imagem vai para o MinIO e o post e publicado no Instagram via Meta Graph API.
+2b. **Geracao de video** (MVP 2) — a cada 15 dias, no lugar da imagem, um modelo de video (via OpenRouter, ate 8 s, 9:16) gera o Reels.
+3. **Publicacao** — a midia vai para o MinIO e o post e publicado no Instagram via Meta Graph API (imagem no feed, video como Reels).
 
 Os modelos preferidos e a cadeia de fallback (com limites de custo) sao configuraveis dinamicamente — se o modelo principal falha ou estoura o orcamento, o proximo da lista assume.
 
@@ -20,7 +22,7 @@ Os modelos preferidos e a cadeia de fallback (com limites de custo) sao configur
 - **Anti-repeticao**: `ContentHash` (SHA-256) rejeita textos duplicados exatos.
 - **Similaridade textual**: algoritmo de Jaccard sobre tokens normalizados compara o resumo com os posts dos ultimos 90 dias; similaridade >= 80% rejeita o conteudo (BR-005).
 - **Retentativas**: conteudo rejeitado re-tenta a geracao ate 3 vezes; erros transitorios de API usam retry com backoff (validacao/rejeicao de negocio nao retenta).
-- **Republicacao**: post que falhou na publicacao do Instagram (com imagem e sem registro em `Publications`) e republicado antes de gerar conteudo novo, um por execucao, do mais antigo para o mais novo (ADR-012).
+- **Republicacao**: post que falhou na publicacao do Instagram (com imagem e sem registro em `Publications`) e republicado antes de gerar conteudo novo, um por execucao, do mais antigo para o mais novo (ADR-012). Enquanto houver fila, nao ha video nem sugestao de comentario (ADR-009).
 - **Token Meta**: a cada execucao o pipeline renova o token quando faltam menos de 14 dias (RF-03, ADR-006, ADR-012).
 - **Auditoria**: cada tentativa de geracao e registrada no PostgreSQL (`GenerationAttempt`).
 

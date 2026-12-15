@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using OddOddities.Application.Ports;
 using OddOddities.Domain.Enums;
 using OddOddities.Domain.Interfaces;
+using OddOddities.Domain.ValueObjects;
 
 namespace OddOddities.Application.Pipeline;
 
@@ -11,6 +13,12 @@ namespace OddOddities.Application.Pipeline;
 /// via structured logging. On failure, marks the Post as Failed with the appropriate FailureStep.
 /// Each execution first checks the Meta token (RF-03) and then, if a Post is waiting to be
 /// republished after an Instagram failure, republishes it instead of generating new content.
+/// Steps returning <see cref="StepOutcome.Skipped"/> are logged as "Skipped" and the pipeline
+/// continues to the next step without touching the Post (RF-13).
+/// The execution modality (image vs video) is decided once per run and exposed to the
+/// steps through PipelineContext.IsVideoRun / PipelineContext.CostCeilingUsd (RF-15).
+/// A republication is always an image run: the pending-post queue takes priority over both
+/// new content and the video cadence (ADR-012).
 /// </summary>
 public sealed class PipelineOrchestrator
 {
@@ -18,7 +26,9 @@ public sealed class PipelineOrchestrator
     private readonly ICategorySelectionPort _categorySelectionPort;
     private readonly IPostRepository _postRepository;
     private readonly ITokenRenewalPort _tokenRenewalPort;
+    private readonly ISchedulerPort _scheduler;
     private readonly ILogCorrelationPort _logCorrelation;
+    private readonly IOptions<AppConfiguration> _config;
     private readonly ILogger<PipelineOrchestrator> _logger;
 
     public PipelineOrchestrator(
@@ -26,14 +36,18 @@ public sealed class PipelineOrchestrator
         ICategorySelectionPort categorySelectionPort,
         IPostRepository postRepository,
         ITokenRenewalPort tokenRenewalPort,
+        ISchedulerPort scheduler,
         ILogCorrelationPort logCorrelation,
+        IOptions<AppConfiguration> config,
         ILogger<PipelineOrchestrator> logger)
     {
         _steps = steps ?? throw new ArgumentNullException(nameof(steps));
         _categorySelectionPort = categorySelectionPort ?? throw new ArgumentNullException(nameof(categorySelectionPort));
         _postRepository = postRepository ?? throw new ArgumentNullException(nameof(postRepository));
         _tokenRenewalPort = tokenRenewalPort ?? throw new ArgumentNullException(nameof(tokenRenewalPort));
+        _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _logCorrelation = logCorrelation ?? throw new ArgumentNullException(nameof(logCorrelation));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -66,7 +80,19 @@ public sealed class PipelineOrchestrator
                 var result = await step.ExecuteAsync(context, cancellationToken);
                 stopwatch.Stop();
 
-                if (result.IsSuccess)
+                if (result.Outcome == StepOutcome.Skipped)
+                {
+                    // RF-13: a step that does not apply to this execution is skipped, never fails
+                    // the pipeline and never marks the Post as Failed. The foreach continues.
+                    using (_logCorrelation.PushCorrelation(executionId, step.StepName, "Skipped", stopwatch.ElapsedMilliseconds))
+                    {
+                        _logger.LogInformation(
+                            "Step {Step} skipped after {Duration}ms - not applicable to this execution, continuing",
+                            step.StepName,
+                            stopwatch.ElapsedMilliseconds);
+                    }
+                }
+                else if (result.IsSuccess)
                 {
                     using (_logCorrelation.PushCorrelation(executionId, step.StepName, "Success", stopwatch.ElapsedMilliseconds))
                     {
@@ -164,7 +190,8 @@ public sealed class PipelineOrchestrator
     /// <summary>
     /// Builds the context for this execution. A Post waiting for republication takes priority
     /// over new content: its text and image already exist, so generation is skipped and the
-    /// run only retries the publication.
+    /// run only retries the publication. That run is always an image run, even on a day the
+    /// video cadence would otherwise pick a video (ADR-012: the queue is drained first).
     /// </summary>
     private async Task<PipelineContext> CreateContextAsync(
         string executionId,
@@ -178,7 +205,9 @@ public sealed class PipelineOrchestrator
                 pending.Id,
                 pending.FailureReason);
 
-            return PipelineContext.FromPendingPost(executionId, pending);
+            var republication = PipelineContext.FromPendingPost(executionId, pending);
+            ApplyModality(republication, isVideoRun: false);
+            return republication;
         }
 
         var (selectedCategory, selectedSubcategory) = await _categorySelectionPort
@@ -189,10 +218,34 @@ public sealed class PipelineOrchestrator
             selectedCategory.Name,
             selectedSubcategory.Name);
 
-        return PipelineContext.Create(
+        var context = PipelineContext.Create(
             executionId,
             selectedCategory,
             selectedSubcategory);
+
+        ApplyModality(context, _scheduler.IsVideoRunToday());
+        return context;
+    }
+
+    /// <summary>
+    /// Writes the execution modality (RF-15) and its effective cost ceiling to the context, so
+    /// no step has to decide. Called exactly once per run, after the context is built.
+    /// </summary>
+    private void ApplyModality(PipelineContext context, bool isVideoRun)
+    {
+        context.IsVideoRun = isVideoRun;
+
+        var modelSelection = _config.Value.ModelSelection;
+
+        context.CostCeilingUsd = isVideoRun
+            ? modelSelection.MaxCostPerVideoRunUsd
+            : modelSelection.MaxCostPerRunUsd;
+
+        _logger.LogInformation(
+            "Execution modality decided: IsVideoRun={IsVideoRun}, CostCeilingUsd={CostCeilingUsd} for execution {ExecutionId}",
+            context.IsVideoRun,
+            context.CostCeilingUsd,
+            context.ExecutionId);
     }
 
     private async Task MarkPostAsFailedAsync(
