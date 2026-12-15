@@ -97,7 +97,10 @@ public sealed class ModelSelectionService : IModelSelectionService
             createPreferredFallback: id => new VideoModelDescriptor(
                 Id: id,
                 Name: id,
-                PricePerSecondUsd: null,
+                // The preferred model is missing from the catalog when it is billed per
+                // video token (e.g. Seedance): use the configured per-second estimate so the
+                // pre-call budget check can still enforce the run ceiling.
+                PricePerSecondUsd: video.EstimatedCostPerSecondUsd,
                 SupportedDurations: Array.Empty<int>(),
                 SupportedAspectRatios: Array.Empty<string>(),
                 Created: 0));
@@ -267,7 +270,10 @@ public sealed class ModelSelectionService : IModelSelectionService
         if (!model.SupportedAspectRatios.Contains(video.AspectRatio, StringComparer.OrdinalIgnoreCase))
             return false;
 
-        if (!model.SupportedDurations.Contains(video.DurationSeconds))
+        // Same duration the request will carry (clamped to the Reels range), not the raw config.
+        var durationSeconds = video.GetEffectiveDurationSeconds();
+
+        if (!model.SupportedDurations.Contains(durationSeconds))
             return false;
 
         // Skip models with unknown pricing (cannot verify the per-second cap); only the
@@ -275,6 +281,6 @@ public sealed class ModelSelectionService : IModelSelectionService
         if (model.PricePerSecondUsd is null)
             return false;
 
-        return model.PricePerSecondUsd * video.DurationSeconds <= settings.MaxVideoCostPerRequestUsd;
+        return model.PricePerSecondUsd * durationSeconds <= settings.MaxVideoCostPerRequestUsd;
     }
 }

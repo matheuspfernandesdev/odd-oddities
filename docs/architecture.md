@@ -336,8 +336,8 @@ STEP 3 — ImageGenerationStep   (Skipped se isVideoRun)
    2. ImageSharp (1080x1080 JPEG ~85 + marca d'agua), MinIO, quota (BR-009)
 
 STEP 4 — VideoGenerationStep   (Skipped se NAO isVideoRun)  — MVP 2
-   1. Cadeia de video (GetVideoChainAsync), budget custo/s × DurationSeconds contra CostCeilingUsd
-   2. POST /videos → poll → download MP4 → MinIO (video/mp4)
+   1. Cadeia de video (GetVideoChainAsync), budget custo/s × DurationSeconds (8 a 12 s, padrao 10) contra CostCeilingUsd (0.40)
+   2. POST /videos (prompt multi-camera: corte duro para outro angulo/camera a cada 3 s) → poll → download MP4 → MinIO (video/mp4)
    3. Post.VideoObjectKey/VideoBytes/VideoDurationSeconds; Status = ImageProcessed (reuso semantico)
 
 STEP 5 — PublicationStep
@@ -348,7 +348,7 @@ STEP 5 — PublicationStep
    5. Se veio de sugestao e Comments.Enabled: ReplyToCommentAsync("Thanks for the suggestion!") fire-and-forget (timeout 10s)
 ```
 
-Budget por modalidade: custos acumulam em `PipelineContext.AccumulatedCostUsd` e sao limitados por `PipelineContext.CostCeilingUsd`, resolvido 1x no orchestrator — `ModelSelection:MaxCostPerRunUsd` (0.06, texto+imagem) ou `ModelSelection:MaxCostPerVideoRunUsd` (0.20, texto+video). Cada tentativa grava em `GenerationAttempt`. Ver [ADR-009](./adr/ADR-009-pipeline-video-skip-able.md) e [ADR-010](./adr/ADR-010-sugestoes-comentarios-fallback-permissao.md).
+Budget por modalidade: custos acumulam em `PipelineContext.AccumulatedCostUsd` e sao limitados por `PipelineContext.CostCeilingUsd`, resolvido 1x no orchestrator — `ModelSelection:MaxCostPerRunUsd` (0.06, texto+imagem) ou `ModelSelection:MaxCostPerVideoRunUsd` (0.40, texto+video). Cada tentativa grava em `GenerationAttempt`. Ver [ADR-009](./adr/ADR-009-pipeline-video-skip-able.md) e [ADR-010](./adr/ADR-010-sugestoes-comentarios-fallback-permissao.md).
 
 Em qualquer falha, o `Post` e marcado como `Failed` com `FailureStep`, `FailureReason`, `ErrorCode` e `FailureDetails` (sem segredos).
 

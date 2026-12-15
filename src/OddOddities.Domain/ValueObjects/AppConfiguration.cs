@@ -66,7 +66,7 @@ public sealed class ModelSelectionConfiguration
     public decimal MaxCostPerRunUsd { get; set; } = 0.05m;
 
     /// <summary>Max total cost (USD) for a single video pipeline execution (text + video).</summary>
-    public decimal MaxCostPerVideoRunUsd { get; set; } = 0.20m;
+    public decimal MaxCostPerVideoRunUsd { get; set; } = 0.40m;
 
     /// <summary>Max estimated cost (USD) per text request for a candidate to enter the chain.</summary>
     public decimal MaxTextCostPerRequestUsd { get; set; } = 0.01m;
@@ -75,7 +75,7 @@ public sealed class ModelSelectionConfiguration
     public decimal MaxImageCostPerRequestUsd { get; set; } = 0.05m;
 
     /// <summary>Max estimated cost (USD) per video request (cost/second × duration) for a candidate to enter the chain.</summary>
-    public decimal MaxVideoCostPerRequestUsd { get; set; } = 0.15m;
+    public decimal MaxVideoCostPerRequestUsd { get; set; } = 0.40m;
 
     /// <summary>Max distinct video models tried per pipeline run (fallback cap).</summary>
     public int MaxVideoModelAttempts { get; set; } = 3;
@@ -154,8 +154,12 @@ public sealed class VideoConfiguration
     /// <summary>Preferred video model id (first in the fallback chain).</summary>
     public string ModelId { get; set; } = string.Empty;
 
-    /// <summary>Video duration in seconds. Default: 5 (Meta Reels accepts 3-8s).</summary>
-    public int DurationSeconds { get; set; } = 5;
+    /// <summary>
+    /// Video duration in seconds. Default: 10. Always clamped to the Reels range 8-12 s
+    /// (see <see cref="GetEffectiveDurationSeconds"/>); a longer clip costs proportionally
+    /// more, so raise <c>ModelSelection.MaxCostPerVideoRunUsd</c> together with it.
+    /// </summary>
+    public int DurationSeconds { get; set; } = PipelineConstants.DefaultVideoDurationSeconds;
 
     /// <summary>Video resolution, e.g. "480p".</summary>
     public string Resolution { get; set; } = "480p";
@@ -170,10 +174,22 @@ public sealed class VideoConfiguration
     public int IntervalDays { get; set; } = 15;
 
     /// <summary>
-    /// Effective clip duration sent to the video API (RF-17): the configured value clamped
-    /// to the Reels-compatible range [MinVideoDurationSeconds, MaxVideoDurationSeconds].
-    /// Single source of truth for the request parameter, the pre-call budget estimate and
-    /// Post.VideoDurationSeconds.
+    /// Assumed cost (USD) per second of video for the configured <see cref="ModelId"/> when
+    /// the OpenRouter catalog gives no per-second price for it. That is the case for models
+    /// billed per video token (e.g. bytedance/seedance-2.0-mini), which the catalog adapter
+    /// does not list. Without an estimate the pre-call budget check sees a zero cost and the
+    /// per-run ceiling is never enforced for them. Default 0.036 is the measured cost of
+    /// seedance-2.0-mini at 480p 9:16 (US$ 0.1772 for 5 s, i.e. 0.0354/s) plus ~2% margin,
+    /// so 10 s (US$ 0.36) fits the 0.40 ceiling with room for a paid text call. Set it
+    /// together with <see cref="ModelId"/>; null disables the estimate.
+    /// </summary>
+    public decimal? EstimatedCostPerSecondUsd { get; set; } = 0.036m;
+
+    /// <summary>
+    /// Effective clip duration sent to the video API (RF-17, RF-29): the configured value
+    /// clamped to the Reels range [MinVideoDurationSeconds, MaxVideoDurationSeconds].
+    /// Single source of truth for the request parameter, the camera-cut prompt, the
+    /// pre-call budget estimate, model eligibility and Post.VideoDurationSeconds.
     /// </summary>
     public int GetEffectiveDurationSeconds()
         => Math.Clamp(

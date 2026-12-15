@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -108,7 +109,7 @@ public class OpenRouterVideoGenerationAdapterTests
         result.VideoBytes.Should().Equal(1, 2, 3, 4);
         result.ModelId.Should().Be("vid/model");
         result.CostUsd.Should().Be(0.083m);
-        result.DurationSeconds.Should().Be(5); // AppConfiguration.Video.DurationSeconds default
+        result.DurationSeconds.Should().Be(10); // AppConfiguration.Video.DurationSeconds default
 
         handler.Requests.Should().HaveCount(3);
 
@@ -117,7 +118,7 @@ public class OpenRouterVideoGenerationAdapterTests
         submit.Method.Should().Be("POST");
         submit.PathAndQuery.Should().Be("/api/v1/videos");
         submit.Body.Should().Contain("\"model\":\"vid/model\"");
-        submit.Body.Should().Contain("\"duration\":5");
+        submit.Body.Should().Contain("\"duration\":10");
         submit.Body.Should().Contain("\"resolution\":\"480p\"");
         submit.Body.Should().Contain("\"aspect_ratio\":\"9:16\"");
         submit.Body.Should().Contain("\"generate_audio\":true");
@@ -129,6 +130,74 @@ public class OpenRouterVideoGenerationAdapterTests
         var download = handler.Requests[2];
         download.PathAndQuery.Should().Be("/api/v1/videos/job-1/content?index=0");
         download.Authorization.Should().Be("Bearer test-key");
+    }
+
+    private static string SubmittedPrompt(RoutingHandler handler)
+    {
+        using var body = JsonDocument.Parse(handler.Requests[0].Body!);
+        return body.RootElement.GetProperty("prompt").GetString()!;
+    }
+
+    [Fact]
+    public async Task GenerateVideoAsync_Prompt_ListsOneCameraShotEveryThreeSeconds()
+    {
+        var handler = HappyPathHandler();
+        var adapter = CreateAdapter(handler);
+
+        await adapter.GenerateVideoAsync("haunted lighthouse", "vid/model");
+
+        var prompt = SubmittedPrompt(handler);
+        prompt.Should().Contain("haunted lighthouse");
+        prompt.Should().Contain("Hard cut to a different camera every 3 seconds");
+        // Default 10 s clip: cuts at 3 s, 6 s and 9 s, so four shots (the last one is 1 s long).
+        prompt.Should().Contain("Shot 1 (0-3s, camera 1)");
+        prompt.Should().Contain("Shot 2 (3-6s, camera 2)");
+        prompt.Should().Contain("Shot 3 (6-9s, camera 3)");
+        prompt.Should().Contain("Shot 4 (9-10s, camera 4)");
+        prompt.Should().NotContain("Shot 5");
+        prompt.Should().Contain("Vertical 9:16").And.Contain("No text or watermarks");
+    }
+
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(10, 10)]
+    [InlineData(12, 12)]
+    [InlineData(5, 8)]   // below the Reels minimum: raised to 8 s
+    [InlineData(30, 12)] // above the Reels maximum: capped at 12 s
+    public async Task GenerateVideoAsync_DurationIsClampedTo8To12Seconds_AndDrivesPromptAndRequest(
+        int configuredSeconds,
+        int expectedSeconds)
+    {
+        var handler = HappyPathHandler();
+        var config = new AppConfiguration();
+        config.Video.DurationSeconds = configuredSeconds;
+        var adapter = CreateAdapter(handler, config);
+
+        var result = await adapter.GenerateVideoAsync("theme", "vid/model");
+
+        result.DurationSeconds.Should().Be(expectedSeconds);
+        handler.Requests[0].Body.Should().Contain($"\"duration\":{expectedSeconds}");
+
+        // The last shot ends exactly at the clip duration.
+        SubmittedPrompt(handler).Should().MatchRegex($@"\(\d+-{expectedSeconds}s, camera \d\)");
+    }
+
+    [Fact]
+    public async Task GenerateVideoAsync_TwelveSeconds_ListsFourShots()
+    {
+        var handler = HappyPathHandler();
+        var config = new AppConfiguration();
+        config.Video.DurationSeconds = 12;
+        var adapter = CreateAdapter(handler, config);
+
+        await adapter.GenerateVideoAsync("theme", "vid/model");
+
+        var prompt = SubmittedPrompt(handler);
+        prompt.Should().Contain("Shot 1 (0-3s, camera 1)");
+        prompt.Should().Contain("Shot 2 (3-6s, camera 2)");
+        prompt.Should().Contain("Shot 3 (6-9s, camera 3)");
+        prompt.Should().Contain("Shot 4 (9-12s, camera 4)");
+        prompt.Should().NotContain("Shot 5");
     }
 
     [Fact]

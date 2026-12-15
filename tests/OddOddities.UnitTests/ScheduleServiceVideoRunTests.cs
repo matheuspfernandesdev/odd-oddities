@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using OddOddities.Application.UseCases;
+using OddOddities.Domain.Constants;
 using OddOddities.Domain.Interfaces;
 using OddOddities.Domain.ValueObjects;
 
@@ -90,10 +91,37 @@ public class ScheduleServiceVideoRunTests
         var video = new AppConfiguration().Video;
 
         video.IntervalDays.Should().Be(15);
-        video.DurationSeconds.Should().Be(5);
+        video.DurationSeconds.Should().Be(10);
         video.Resolution.Should().Be("480p");
         video.AspectRatio.Should().Be("9:16");
         video.GenerateAudio.Should().BeTrue();
+        video.EstimatedCostPerSecondUsd.Should().Be(0.036m);
+    }
+
+    [Theory]
+    [InlineData(1, 8)]
+    [InlineData(5, 8)]
+    [InlineData(8, 8)]
+    [InlineData(10, 10)]
+    [InlineData(12, 12)]
+    [InlineData(13, 12)]
+    [InlineData(60, 12)]
+    public void VideoConfiguration_EffectiveDurationIsClampedTo8To12Seconds(int configured, int expected)
+    {
+        var video = new AppConfiguration().Video;
+        video.DurationSeconds = configured;
+
+        video.GetEffectiveDurationSeconds().Should().Be(expected);
+    }
+
+    [Fact]
+    public void VideoConfiguration_DurationBoundsAre8To12Seconds_AndTheDefaultIsInsideThem()
+    {
+        PipelineConstants.MinVideoDurationSeconds.Should().Be(8);
+        PipelineConstants.MaxVideoDurationSeconds.Should().Be(12);
+        PipelineConstants.DefaultVideoDurationSeconds.Should().Be(10);
+        PipelineConstants.DefaultVideoDurationSeconds.Should()
+            .BeInRange(PipelineConstants.MinVideoDurationSeconds, PipelineConstants.MaxVideoDurationSeconds);
     }
 
     [Fact]
@@ -102,8 +130,21 @@ public class ScheduleServiceVideoRunTests
         var modelSelection = new AppConfiguration().ModelSelection;
 
         modelSelection.MaxVideoModelAttempts.Should().Be(3);
-        modelSelection.MaxVideoCostPerRequestUsd.Should().Be(0.15m);
-        modelSelection.MaxCostPerVideoRunUsd.Should().Be(0.20m);
+        modelSelection.MaxVideoCostPerRequestUsd.Should().Be(0.40m);
+        modelSelection.MaxCostPerVideoRunUsd.Should().Be(0.40m);
         modelSelection.MaxCostPerRunUsd.Should().Be(0.05m, "the image-run ceiling stays untouched by RF-15");
+    }
+
+    [Fact]
+    public void DefaultVideo_EstimatedCostOfTheDefaultClip_FitsTheVideoRunCeiling()
+    {
+        // The default estimate (US$ 0.036/s) x the default clip (10 s) must fit the 0.40 ceiling,
+        // leaving room for one paid text call (MaxTextCostPerRequestUsd), or no video would ever run.
+        var config = new AppConfiguration();
+        var estimate = config.Video.EstimatedCostPerSecondUsd!.Value * config.Video.GetEffectiveDurationSeconds();
+
+        estimate.Should().Be(0.36m);
+        (estimate + config.ModelSelection.MaxTextCostPerRequestUsd)
+            .Should().BeLessThanOrEqualTo(config.ModelSelection.MaxCostPerVideoRunUsd);
     }
 }

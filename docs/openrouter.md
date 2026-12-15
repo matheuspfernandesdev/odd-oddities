@@ -203,7 +203,7 @@ A imagem vem em Base64. Decodifique, processe com ImageSharp, faca upload no Min
 
 ## 9b. Geracao de video (MVP 2 — API assincrona)
 
-A OpenRouter oferece geracao de video por uma **API assincrona** (diferente de texto e imagem, que sao sincronos). O Worker usa isso para gerar Reels curtos (≤ 8 s, 9:16, 480p) publicados 1 vez a cada 15 dias.
+A OpenRouter oferece geracao de video por uma **API assincrona** (diferente de texto e imagem, que sao sincronos). O Worker usa isso para gerar Reels de 8 a 12 s (9:16, 480p, com troca de camera a cada 3 s) publicados 1 vez a cada 15 dias.
 
 ### Fluxo em 4 passos
 
@@ -225,8 +225,8 @@ Content-Type: application/json
 
 {
   "model": "bytedance/seedance-2.0-mini",
-  "prompt": "A poetic surreal short video about ...",
-  "duration": 5,
+  "prompt": "A poetic surreal short video about ...\nShot 1 (0-3s, camera 1): ...\nShot 2 (3-6s, camera 2): ...\nShot 3 (6-9s, camera 3): ...\nShot 4 (9-10s, camera 4): ...",
+  "duration": 10,
   "resolution": "480p",
   "aspect_ratio": "9:16",
   "generate_audio": true
@@ -242,8 +242,13 @@ Resposta `202`:
 Poll `completed`:
 
 ```json
-{ "status": "completed", "usage": { "cost": 0.08 } }
+{ "status": "completed", "usage": { "cost": 0.35 } }
 ```
+
+### Duracao e troca de camera (RF-29)
+
+- **Duracao:** `Video:DurationSeconds` (padrao 10; env `VIDEO_DURATION_SECONDS`) e sempre limitada a **8–12 s** (`MinVideoDurationSeconds`/`MaxVideoDurationSeconds`). O mesmo valor vai no request, no prompt, na estimativa de custo, na elegibilidade dos modelos da cadeia e em `Post.VideoDurationSeconds`.
+- **Camera:** o prompt (`VideoPromptBuilder`) descreve uma cobertura multi-camera de uma unica cena e lista um plano por intervalo de 3 s (`VideoCameraCutIntervalSeconds`), cada um com outra camera/angulo (plano geral baixo, close lateral, vista aerea, plano medio do lado oposto). 8 s = 3 + 3 + 2 s (2 cortes); 9 s = 3 planos; 10 s = 3 + 3 + 3 + 1 s; 12 s = 4 planos (3 cortes). O modelo trata a lista como instrucao, nao como garantia: o tempo de cada corte pode variar um pouco.
 
 ### Descoberta de modelos e SKUs `per-video-second`
 
@@ -251,19 +256,23 @@ Poll `completed`:
 GET https://openrouter.ai/api/v1/videos/models
 ```
 
-Retorna descritores com `supported_durations`, `supported_resolutions`, `supported_aspect_ratios` e `pricing_skus`. O catalogo de video usa SKUs **por segundo de video** (`per-video-second[-<res>]`), nao por token/imagem. O custo efetivo por segundo do modelo = **menor SKU `per-video-second*` valido**; modelo sem esse SKU nao e elegivel. Custo estimado do job = `custo/segundo × DurationSeconds`.
+Retorna descritores com `supported_durations`, `supported_resolutions`, `supported_aspect_ratios` e `pricing_skus`. O catalogo de video usa SKUs **por segundo de video** (`per-video-second[-<res>]` ou `duration_seconds*`), nao por token/imagem. O custo efetivo por segundo do modelo = **menor SKU por segundo valido**; modelo sem esse SKU nao e elegivel para a cadeia de fallback. Custo estimado do job = `custo/segundo × DurationSeconds`.
 
-> Verificado em 2026-09: **nao existe modelo de video gratuito** no catalogo (zero SKUs a `0`). Melhor candidato: `bytedance/seedance-2.0-mini` (~USD 0,05–0,11 por video de 5 s). O `usage.cost` real do poll e a fonte da verdade e ja e acumulado no budget.
+> Verificado em 2026-09: **nao existe modelo de video gratuito** no catalogo. O modelo preferido `bytedance/seedance-2.0-mini` e cobrado por **video token** (`video_tokens`), entao nao aparece no catalogo por segundo. Custo real medido (480p, 9:16, com audio): **USD 0,1772 por 5 s = USD 0,0354/s**, ou seja, 8 s ≈ USD 0,28, 10 s ≈ USD 0,35 e 12 s ≈ USD 0,43. Para o teto de custo valer tambem para ele, `Video:EstimatedCostPerSecondUsd` (padrao 0,036; env `VIDEO_ESTIMATED_COST_PER_SECOND_USD`) e usado como custo/segundo estimado do modelo preferido quando o catalogo nao tem preco por segundo. Ao trocar `VIDEO_MODEL_ID` por outro modelo cobrado por token, ajuste esse valor junto. O `usage.cost` real do poll continua sendo a fonte da verdade e e acumulado no budget.
 
 ### Cadeia e tetos (padrao ADR-008)
 
-`GetVideoChainAsync` segue o mesmo padrao das cadeias de texto/imagem: preferido (`AppConfiguration:Video:ModelId`) primeiro, depois free (se existir), depois mais barato por segundo. Filtros: `supported_aspect_ratios` contendo `Video.AspectRatio` (9:16) e `supported_durations` contendo `Video.DurationSeconds`. Limites:
+`GetVideoChainAsync` segue o mesmo padrao das cadeias de texto/imagem: preferido (`AppConfiguration:Video:ModelId`) primeiro, depois free (se existir), depois mais barato por segundo. Filtros: `supported_aspect_ratios` contendo `Video.AspectRatio` (9:16) e `supported_durations` contendo a duracao efetiva (8–12 s). Limites:
 
 | Config | Default | Descricao |
 |---|---|---|
 | `MaxVideoModelAttempts` | 3 | Max de modelos distintos de video por execucao |
-| `MaxVideoCostPerRequestUsd` | 0.15 | Teto de custo estimado por request de video para entrar na cadeia |
-| `MaxCostPerVideoRunUsd` | 0.20 | Teto de custo total (texto+video) por execucao de video |
+| `MaxVideoCostPerRequestUsd` | 0.40 | Teto de custo estimado por request de video para entrar na cadeia |
+| `MaxCostPerVideoRunUsd` | 0.40 | Teto de custo total (texto+video) por execucao de video (env `MAX_VIDEO_COST_PER_RUN_USD`) |
+| `Video:DurationSeconds` | 10 | Duracao do Reels (limitada a 8–12 s) |
+| `Video:EstimatedCostPerSecondUsd` | 0.036 | Custo/segundo assumido para o modelo preferido sem preco por segundo no catalogo |
+
+Com o teto padrao de US$ 0,40 cabem ate 10 s no Seedance 2.0 Mini (estimativa 0,36, com folga para uma chamada de texto paga); 11 s (0,396) ficaria sem folga e 12 s (≈ 0,43) nao cabe. Para 12 s, suba `MAX_VIDEO_COST_PER_RUN_USD` para ≥ 0,45 junto com `VIDEO_DURATION_SECONDS`; senao a execucao falha com `BUDGET_EXCEEDED` antes de gastar.
 
 Catalogo indisponivel → cadeia so com o modelo configurado (fallback silencioso, mesmo padrao dos catalogos de texto/imagem). Ver [ADR-009](./adr/ADR-009-pipeline-video-skip-able.md).
 

@@ -129,7 +129,7 @@ public sealed class OpenRouterVideoGenerationAdapter : IVideoGenerationPort
         var request = new
         {
             model = modelId,
-            prompt = BuildPrompt(prompt),
+            prompt = VideoPromptBuilder.Build(prompt, durationSeconds),
             duration = durationSeconds,
             resolution = _video.Resolution,
             aspect_ratio = _video.AspectRatio,
@@ -345,15 +345,6 @@ public sealed class OpenRouterVideoGenerationAdapter : IVideoGenerationPort
         request.Headers.Add("HTTP-Referer", "https://odd-oddities.com");
         request.Headers.Add("X-Title", "Odd Oddities");
     }
-
-    /// <summary>
-    /// Same surrealistic creative direction as the image adapter, adapted for a short
-    /// vertical clip (RF-17 AC4).
-    /// </summary>
-    private static string BuildPrompt(string prompt)
-        => $"A poetic surreal short video about {prompt}. " +
-           "Vertical 9:16, artistic dreamlike quality, suitable for Instagram Reels. " +
-           "No text or watermarks in the video.";
 
     private static string? GetStringProperty(JsonElement element, string name)
         => element.TryGetProperty(name, out var value) ? GetRawValue(value) : null;

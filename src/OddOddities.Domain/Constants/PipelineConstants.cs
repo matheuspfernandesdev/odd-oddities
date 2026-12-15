@@ -90,20 +90,27 @@ public static class PipelineConstants
     public const int EstimatedCompletionTokens = 1200;
 
     /// <summary>
-    /// Default generated video duration in seconds when the text prompt does not
-    /// specify one (RF-14).
+    /// Default generated video duration in seconds (RF-14, RF-29). 10 s is the longest clip
+    /// that fits the default per-run video cost ceiling (US$ 0.40) with room left for a
+    /// paid text call; 12 s (~US$ 0.43) needs a higher ceiling.
     /// </summary>
-    public const int DefaultVideoDurationSeconds = 5;
+    public const int DefaultVideoDurationSeconds = 10;
 
     /// <summary>
-    /// Maximum video duration in seconds accepted by the video generation request (RF-14).
+    /// Maximum video duration in seconds accepted by the video generation request (RF-29).
     /// </summary>
-    public const int MaxVideoDurationSeconds = 8;
+    public const int MaxVideoDurationSeconds = 12;
 
     /// <summary>
-    /// Minimum video duration in seconds accepted by the video generation request (RF-14).
+    /// Minimum video duration in seconds accepted by the video generation request (RF-29).
     /// </summary>
-    public const int MinVideoDurationSeconds = 3;
+    public const int MinVideoDurationSeconds = 8;
+
+    /// <summary>
+    /// Seconds between camera changes inside a generated Reel (RF-29): the video prompt
+    /// asks for a hard cut to a different camera angle every this many seconds.
+    /// </summary>
+    public const int VideoCameraCutIntervalSeconds = 3;
 
     /// <summary>
     /// Maximum number of attempts to wait for an asynchronous video generation job to

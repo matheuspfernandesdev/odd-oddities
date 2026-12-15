@@ -36,7 +36,7 @@ public class ModelSelectionServiceTests
             Id: id,
             Name: id,
             PricePerSecondUsd: pricePerSecond,
-            SupportedDurations: durations ?? new[] { 5, 8 },
+            SupportedDurations: durations ?? new[] { 8, 10, 12 },
             SupportedAspectRatios: aspectRatios ?? new[] { "9:16", "16:9" },
             Created: 0);
 
@@ -204,15 +204,15 @@ public class ModelSelectionServiceTests
     {
         _config.Video.ModelId = "";
         _config.Video.AspectRatio = "9:16";
-        _config.Video.DurationSeconds = 5;
+        _config.Video.DurationSeconds = 10;
         // Cost ceiling is covered by its own test; keep it out of the way here.
         _config.ModelSelection.MaxVideoCostPerRequestUsd = 1m;
 
         _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>()).Returns(new List<VideoModelDescriptor>
         {
-            Video("ok/v", 0.05m, durations: new[] { 4, 5, 6 }, aspectRatios: new[] { "9:16", "16:9" }),
-            Video("landscape/v", 0.01m, durations: new[] { 5 }, aspectRatios: new[] { "16:9" }),
-            Video("wrong-duration/v", 0.01m, durations: new[] { 8 }, aspectRatios: new[] { "9:16" }),
+            Video("ok/v", 0.05m, durations: new[] { 8, 10, 12 }, aspectRatios: new[] { "9:16", "16:9" }),
+            Video("landscape/v", 0.01m, durations: new[] { 10 }, aspectRatios: new[] { "16:9" }),
+            Video("wrong-duration/v", 0.01m, durations: new[] { 5, 8 }, aspectRatios: new[] { "9:16" }),
             Video("no-params/v", 0.01m, durations: Array.Empty<int>(), aspectRatios: Array.Empty<string>())
         });
 
@@ -222,18 +222,39 @@ public class ModelSelectionServiceTests
     }
 
     [Fact]
-    public async Task GetVideoChain_ExcludesCandidatesAboveCostPerRequestCap()
+    public async Task GetVideoChain_FiltersByTheClampedDuration_NotTheRawConfigValue()
     {
         _config.Video.ModelId = "";
+        _config.Video.AspectRatio = "9:16";
+        // Below the Reels minimum (8 s): the request is sent with 8 s, so only models that
+        // support 8 s may enter the chain.
         _config.Video.DurationSeconds = 5;
-        _config.ModelSelection.MaxVideoCostPerRequestUsd = 0.15m;
+        _config.ModelSelection.MaxVideoCostPerRequestUsd = 1m;
 
         _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>()).Returns(new List<VideoModelDescriptor>
         {
-            // 0.04 * 5 = 0.20 > 0.15 → excluded
+            Video("supports-8/v", 0.05m, durations: new[] { 8 }),
+            Video("supports-5/v", 0.01m, durations: new[] { 5 })
+        });
+
+        var chain = await CreateService().GetVideoChainAsync();
+
+        chain.Select(m => m.Id).Should().Equal("supports-8/v");
+    }
+
+    [Fact]
+    public async Task GetVideoChain_ExcludesCandidatesAboveCostPerRequestCap()
+    {
+        _config.Video.ModelId = "";
+        _config.Video.DurationSeconds = 8;
+        _config.ModelSelection.MaxVideoCostPerRequestUsd = 0.30m;
+
+        _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>()).Returns(new List<VideoModelDescriptor>
+        {
+            // 0.04 * 8 = 0.32 > 0.30 → excluded
             Video("over/cap/v", 0.04m),
-            // 0.03 * 5 = 0.15 <= 0.15 → included (boundary is inclusive)
-            Video("within/cap/v", 0.03m),
+            // 0.0375 * 8 = 0.30 <= 0.30 → included (boundary is inclusive)
+            Video("within/cap/v", 0.0375m),
             Video("free/v", 0m)
         });
 
@@ -257,6 +278,57 @@ public class ModelSelectionServiceTests
         var chain = await CreateService().GetVideoChainAsync();
 
         chain.Select(m => m.Id).Should().Equal("gone/invalid-video-model", "cheap/v");
+    }
+
+    [Fact]
+    public async Task GetVideoChain_PreferredMissingFromCatalog_CarriesTheConfiguredPriceEstimate()
+    {
+        // Token-billed models (e.g. Seedance) are not in the per-second catalog: without an
+        // estimate the budget check would see a zero cost and never enforce the ceiling.
+        _config.Video.ModelId = "bytedance/seedance-2.0-mini";
+        _config.Video.EstimatedCostPerSecondUsd = 0.036m;
+
+        _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>()).Returns(new List<VideoModelDescriptor>
+        {
+            Video("cheap/v", 0.03m)
+        });
+
+        var chain = await CreateService().GetVideoChainAsync();
+
+        var preferred = chain.Should().NotBeEmpty().And.Subject.First();
+        preferred.Id.Should().Be("bytedance/seedance-2.0-mini");
+        preferred.PricePerSecondUsd.Should().Be(0.036m);
+        preferred.IsFree.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetVideoChain_PreferredMissingFromCatalog_WithoutEstimate_HasUnknownPrice()
+    {
+        _config.Video.ModelId = "gone/video-model";
+        _config.Video.EstimatedCostPerSecondUsd = null;
+
+        _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<VideoModelDescriptor>());
+
+        var chain = await CreateService().GetVideoChainAsync();
+
+        chain.Should().ContainSingle().Which.PricePerSecondUsd.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetVideoChain_PreferredInCatalog_KeepsTheCatalogPrice()
+    {
+        _config.Video.ModelId = "cheap/v";
+        _config.Video.EstimatedCostPerSecondUsd = 0.036m;
+
+        _catalog.GetVideoModelsAsync(Arg.Any<CancellationToken>()).Returns(new List<VideoModelDescriptor>
+        {
+            Video("cheap/v", 0.02m)
+        });
+
+        var chain = await CreateService().GetVideoChainAsync();
+
+        chain.Should().ContainSingle().Which.PricePerSecondUsd.Should().Be(0.02m);
     }
 
     [Fact]

@@ -133,7 +133,7 @@ public class PipelineOrchestratorTests
         _scheduler.Received(1).IsVideoRunToday();
         captured.Should().NotBeNull();
         captured!.IsVideoRun.Should().BeTrue();
-        captured.CostCeilingUsd.Should().Be(0.20m);
+        captured.CostCeilingUsd.Should().Be(0.40m);
         captured.CostCeilingUsd.Should().Be(config.ModelSelection.MaxCostPerVideoRunUsd);
         captured.Video.Should().BeNull("the video sub-context is only filled by the video step (RF-17)");
         captured.Suggestion.Should().BeNull("the suggestion sub-context is only filled by the comment step (RF-20)");

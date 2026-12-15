@@ -20,8 +20,8 @@ public interface IModelSelectionService
     /// Video chain: preferred <c>AppConfiguration.Video.ModelId</c> first (even when
     /// missing from the catalog), then free candidates, then the cheapest per second.
     /// Candidates are filtered by supported aspect ratio (<c>Video.AspectRatio</c>),
-    /// supported duration (<c>Video.DurationSeconds</c>) and the estimated per-request
-    /// cost (cost/second x duration &lt;= MaxVideoCostPerRequestUsd), capped at
+    /// supported duration (<c>Video.GetEffectiveDurationSeconds()</c>) and the estimated
+    /// per-request cost (cost/second x duration &lt;= MaxVideoCostPerRequestUsd), capped at
     /// MaxVideoModelAttempts models.
     /// </summary>
     Task<IReadOnlyList<VideoModelDescriptor>> GetVideoChainAsync(CancellationToken cancellationToken = default);
