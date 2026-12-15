@@ -648,19 +648,19 @@ Pessoas que gostam de curiosidades, fatos incomuns e conteudo visual artistico n
 
 # Requisitos Funcionais — MVP 2.2 (RF-29)
 
-## [x] RF-29: Reels de 8 a 12 s com troca de camera a cada 3 s e teto de US$ 0,40
+## [x] RF-29: Reels de 8 a 12 s com troca de camera (plano minimo de 3 s) e teto de US$ 0,40
 
-**User Story:** Como dono, quero Reels mais longos (8 a 12 s) em que a camera mude de angulo a cada 3 s, como se outra camera filmasse a mesma cena, para o video parecer editado e nao um plano unico.
+**User Story:** Como dono, quero Reels mais longos (8 a 12 s) em que a camera mude de angulo a cada 3 s ou pouco mais, como se outra camera filmasse a mesma cena, para o video parecer editado e nao um plano unico. A primeira cena ja conta como a camera 1 e nenhum plano pode durar menos de 3 s (sem corte final de 1 s).
 
 **Criterios de aceitacao:**
 
-1. `PipelineConstants`: `MinVideoDurationSeconds = 8`, `MaxVideoDurationSeconds = 12`, `DefaultVideoDurationSeconds = 10`, `VideoCameraCutIntervalSeconds = 3` (substitui os valores 5/8/3 do RF-14).
+1. `PipelineConstants`: `MinVideoDurationSeconds = 8`, `MaxVideoDurationSeconds = 12`, `DefaultVideoDurationSeconds = 10`, `MinVideoShotSeconds = 3` (substitui os valores 5/8/3 do RF-14).
 2. `VideoConfiguration.GetEffectiveDurationSeconds()` limita a duracao a 8–12 s e e a unica fonte do request, do prompt, da estimativa de custo, da elegibilidade de modelos (`GetVideoChainAsync`) e de `Post.VideoDurationSeconds`.
 3. `ModelSelection`: `MaxCostPerVideoRunUsd = 0.40` e `MaxVideoCostPerRequestUsd = 0.40` (substitui 0.20/0.15 do RF-15); `docker-compose.yml`, `.env.example` e `appsettings*.json` alinhados (`VIDEO_DURATION_SECONDS=10`, `MAX_VIDEO_COST_PER_RUN_USD=0.40`).
-4. `VideoPromptBuilder` monta o prompt do video: cena unica coberta por varias cameras, corte duro para outra camera/angulo a cada 3 s e um `Shot N (<inicio>-<fim>s, camera N)` por intervalo, com tempos contiguos terminando na duracao do clipe e um enquadramento diferente por plano; mantem o estilo poetico/surreal, 9:16 e "no text or watermarks".
+4. `VideoPromptBuilder` monta o prompt do video: cena unica coberta por varias cameras, corte duro para outra camera/angulo a cada plano e um `Shot N (<inicio>-<fim>s, camera N)` por camera, com tempos contiguos terminando na duracao do clipe, um enquadramento diferente por plano e nenhum plano com menos de 3 s (`VideoPromptBuilder.SplitIntoShots`: duracao ÷ 3 planos, arredondado para baixo, com os segundos que sobram nos ultimos planos: 8 s = 4+4, 9 s = 3+3+3, 10 s = 3+3+4, 11 s = 3+4+4, 12 s = 3+3+3+3); mantem o estilo poetico/surreal, 9:16 e "no text or watermarks".
 5. `VideoConfiguration.EstimatedCostPerSecondUsd` (0.036; env `VIDEO_ESTIMATED_COST_PER_SECOND_USD`) vira o custo/segundo do modelo preferido quando o catalogo nao tem preco por segundo (modelos cobrados por video token, como Seedance), para o teto ser aplicado antes da chamada. Sem ele a estimativa seria 0 e o teto nunca bloquearia.
 6. Com os valores padrao (10 s, teto 0,40) cabe no Seedance 2.0 Mini com folga para uma chamada de texto paga (0,036 × 10 = 0,36; medido em 5 s: 0,177, ou seja ≈ 0,354 em 10 s por extrapolacao). Clipes de 12 s (≈ 0,43) exigem subir `MAX_VIDEO_COST_PER_RUN_USD` para ≥ 0,45 junto; caso contrario falham com `BUDGET_EXCEEDED` sem gastar.
-7. Unit tests: limites 8–12 e clamp; um plano por 3 s com tempos contiguos e angulos distintos (8 a 12 s); request e prompt do adapter com a duracao efetiva; elegibilidade pela duracao efetiva; estimativa do modelo preferido ausente do catalogo; bloqueio por `BUDGET_EXCEEDED` em 12 s com teto 0,40.
+7. Unit tests: limites 8–12 e clamp; divisao em planos de 3 a 4 s sem plano menor que 3 s, com tempos contiguos e angulos distintos (8 a 12 s); request e prompt do adapter com a duracao efetiva; elegibilidade pela duracao efetiva; estimativa do modelo preferido ausente do catalogo; bloqueio por `BUDGET_EXCEEDED` em 12 s com teto 0,40.
 8. `dotnet build` e `dotnet test` verdes apos o RF.
 
 **Dependencias:** RF-14, RF-15, RF-17.

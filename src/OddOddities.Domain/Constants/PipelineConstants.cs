@@ -107,10 +107,11 @@ public static class PipelineConstants
     public const int MinVideoDurationSeconds = 8;
 
     /// <summary>
-    /// Seconds between camera changes inside a generated Reel (RF-29): the video prompt
-    /// asks for a hard cut to a different camera angle every this many seconds.
+    /// Minimum seconds each camera shot lasts inside a generated Reel (RF-29). The first
+    /// scene is already camera 1, and the video prompt asks for a hard cut to a different
+    /// camera only after a shot has lasted at least this long, so no shot is shorter.
     /// </summary>
-    public const int VideoCameraCutIntervalSeconds = 3;
+    public const int MinVideoShotSeconds = 3;
 
     /// <summary>
     /// Maximum number of attempts to wait for an asynchronous video generation job to

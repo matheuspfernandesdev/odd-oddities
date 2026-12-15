@@ -337,7 +337,7 @@ STEP 3 — ImageGenerationStep   (Skipped se isVideoRun)
 
 STEP 4 — VideoGenerationStep   (Skipped se NAO isVideoRun)  — MVP 2
    1. Cadeia de video (GetVideoChainAsync), budget custo/s × DurationSeconds (8 a 12 s, padrao 10) contra CostCeilingUsd (0.40)
-   2. POST /videos (prompt multi-camera: corte duro para outro angulo/camera a cada 3 s) → poll → download MP4 → MinIO (video/mp4)
+   2. POST /videos (prompt multi-camera: corte duro para outra camera a cada plano, minimo 3 s por plano; a primeira cena ja e a camera 1) → poll → download MP4 → MinIO (video/mp4)
    3. Post.VideoObjectKey/VideoBytes/VideoDurationSeconds; Status = ImageProcessed (reuso semantico)
 
 STEP 5 — PublicationStep

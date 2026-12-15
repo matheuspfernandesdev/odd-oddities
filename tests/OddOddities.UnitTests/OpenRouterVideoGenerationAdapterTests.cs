@@ -139,7 +139,7 @@ public class OpenRouterVideoGenerationAdapterTests
     }
 
     [Fact]
-    public async Task GenerateVideoAsync_Prompt_ListsOneCameraShotEveryThreeSeconds()
+    public async Task GenerateVideoAsync_Prompt_SplitsTheClipIntoShotsOfAtLeastThreeSeconds()
     {
         var handler = HappyPathHandler();
         var adapter = CreateAdapter(handler);
@@ -148,13 +148,13 @@ public class OpenRouterVideoGenerationAdapterTests
 
         var prompt = SubmittedPrompt(handler);
         prompt.Should().Contain("haunted lighthouse");
-        prompt.Should().Contain("Hard cut to a different camera every 3 seconds");
-        // Default 10 s clip: cuts at 3 s, 6 s and 9 s, so four shots (the last one is 1 s long).
+        prompt.Should().Contain("Each camera holds its shot for at least 3 seconds");
+        // Default 10 s clip: the first scene is camera 1 and cuts happen at 3 s and 6 s, so
+        // three shots (3 + 3 + 4 s); a fourth shot would last only 1 s, below the minimum.
         prompt.Should().Contain("Shot 1 (0-3s, camera 1)");
         prompt.Should().Contain("Shot 2 (3-6s, camera 2)");
-        prompt.Should().Contain("Shot 3 (6-9s, camera 3)");
-        prompt.Should().Contain("Shot 4 (9-10s, camera 4)");
-        prompt.Should().NotContain("Shot 5");
+        prompt.Should().Contain("Shot 3 (6-10s, camera 3)");
+        prompt.Should().NotContain("Shot 4");
         prompt.Should().Contain("Vertical 9:16").And.Contain("No text or watermarks");
     }
 
@@ -198,6 +198,23 @@ public class OpenRouterVideoGenerationAdapterTests
         prompt.Should().Contain("Shot 3 (6-9s, camera 3)");
         prompt.Should().Contain("Shot 4 (9-12s, camera 4)");
         prompt.Should().NotContain("Shot 5");
+    }
+
+    [Fact]
+    public async Task GenerateVideoAsync_EightSeconds_ListsTwoShotsOfFourSeconds()
+    {
+        var handler = HappyPathHandler();
+        var config = new AppConfiguration();
+        config.Video.DurationSeconds = 8;
+        var adapter = CreateAdapter(handler, config);
+
+        await adapter.GenerateVideoAsync("theme", "vid/model");
+
+        // 8 s cannot hold three shots of 3 s: two shots of 4 s keep every shot above the minimum.
+        var prompt = SubmittedPrompt(handler);
+        prompt.Should().Contain("Shot 1 (0-4s, camera 1)");
+        prompt.Should().Contain("Shot 2 (4-8s, camera 2)");
+        prompt.Should().NotContain("Shot 3");
     }
 
     [Fact]

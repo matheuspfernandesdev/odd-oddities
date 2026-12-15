@@ -203,7 +203,7 @@ A imagem vem em Base64. Decodifique, processe com ImageSharp, faca upload no Min
 
 ## 9b. Geracao de video (MVP 2 — API assincrona)
 
-A OpenRouter oferece geracao de video por uma **API assincrona** (diferente de texto e imagem, que sao sincronos). O Worker usa isso para gerar Reels de 8 a 12 s (9:16, 480p, com troca de camera a cada 3 s) publicados 1 vez a cada 15 dias.
+A OpenRouter oferece geracao de video por uma **API assincrona** (diferente de texto e imagem, que sao sincronos). O Worker usa isso para gerar Reels de 8 a 12 s (9:16, 480p, com troca de camera a cada plano de no minimo 3 s) publicados 1 vez a cada 15 dias.
 
 ### Fluxo em 4 passos
 
@@ -225,7 +225,7 @@ Content-Type: application/json
 
 {
   "model": "bytedance/seedance-2.0-mini",
-  "prompt": "A poetic surreal short video about ...\nShot 1 (0-3s, camera 1): ...\nShot 2 (3-6s, camera 2): ...\nShot 3 (6-9s, camera 3): ...\nShot 4 (9-10s, camera 4): ...",
+  "prompt": "A poetic surreal short video about ...\nShot 1 (0-3s, camera 1): ...\nShot 2 (3-6s, camera 2): ...\nShot 3 (6-10s, camera 3): ...",
   "duration": 10,
   "resolution": "480p",
   "aspect_ratio": "9:16",
@@ -248,7 +248,7 @@ Poll `completed`:
 ### Duracao e troca de camera (RF-29)
 
 - **Duracao:** `Video:DurationSeconds` (padrao 10; env `VIDEO_DURATION_SECONDS`) e sempre limitada a **8–12 s** (`MinVideoDurationSeconds`/`MaxVideoDurationSeconds`). O mesmo valor vai no request, no prompt, na estimativa de custo, na elegibilidade dos modelos da cadeia e em `Post.VideoDurationSeconds`.
-- **Camera:** o prompt (`VideoPromptBuilder`) descreve uma cobertura multi-camera de uma unica cena e lista um plano por intervalo de 3 s (`VideoCameraCutIntervalSeconds`), cada um com outra camera/angulo (plano geral baixo, close lateral, vista aerea, plano medio do lado oposto). 8 s = 3 + 3 + 2 s (2 cortes); 9 s = 3 planos; 10 s = 3 + 3 + 3 + 1 s; 12 s = 4 planos (3 cortes). O modelo trata a lista como instrucao, nao como garantia: o tempo de cada corte pode variar um pouco.
+- **Camera:** o prompt (`VideoPromptBuilder`) descreve uma cobertura multi-camera de uma unica cena e lista um plano por camera (a primeira cena ja e a camera 1), cada um com outro angulo (plano geral baixo, close lateral, vista aerea, plano medio do lado oposto). Cada plano dura no minimo 3 s (`MinVideoShotSeconds`): usa-se o maior numero de planos que cabe (duracao ÷ 3, arredondado para baixo) e os segundos que sobram vao para os ultimos planos, entao todo plano fica com 3 ou 4 s. 8 s = 4 + 4; 9 s = 3 + 3 + 3; 10 s = 3 + 3 + 4; 11 s = 3 + 4 + 4; 12 s = 3 + 3 + 3 + 3. Nao existe plano de 1 ou 2 s no fim. O modelo trata a lista como instrucao, nao como garantia: o tempo de cada corte pode variar um pouco.
 
 ### Descoberta de modelos e SKUs `per-video-second`
 

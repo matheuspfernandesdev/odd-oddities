@@ -11,7 +11,7 @@ O pipeline (`CommentSuggestion` → `TextGeneration` → `ImageGeneration` → `
 0. **Sugestao por comentario** (MVP 2, desligada por padrao) — le os comentarios dos ultimos 15 posts e, se algum sugere um tema valido, ele vira o tema do post do dia, com o credito `Suggested by @user` na legenda. Exige a permissao `instagram_business_manage_comments` no token e `COMMENTS_ENABLED=true`.
 1. **Geracao de texto** — um LLM (via OpenRouter) escreve uma curiosidade factual com titulo, resumo e fonte.
 2. **Geracao de imagem** — um modelo de imagem (via OpenRouter) cria a arte correspondente, processada com ImageSharp (formato/quadrado, marca d'agua).
-2b. **Geracao de video** (MVP 2) — a cada 15 dias, no lugar da imagem, um modelo de video (via OpenRouter, 8 a 12 s, 9:16) gera o Reels, com troca de camera (outro angulo, como se fosse outra camera) a cada 3 s. O teto de custo por execucao de video e US$ 0,40.
+2b. **Geracao de video** (MVP 2) — a cada 15 dias, no lugar da imagem, um modelo de video (via OpenRouter, 8 a 12 s, 9:16) gera o Reels, com troca de camera (outro angulo, como se fosse outra camera) a cada plano de no minimo 3 s; a primeira cena ja e a camera 1. O teto de custo por execucao de video e US$ 0,40.
 3. **Publicacao** — a midia vai para o MinIO e o post e publicado no Instagram via Meta Graph API (imagem no feed, video como Reels).
 
 Os modelos preferidos e a cadeia de fallback (com limites de custo) sao configuraveis dinamicamente — se o modelo principal falha ou estoura o orcamento, o proximo da lista assume.
