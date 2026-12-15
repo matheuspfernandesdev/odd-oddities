@@ -323,6 +323,7 @@ Teto de seguranca por execucao: USD 0,05 (`MaxCostPerRunUsd`). Um credito de USD
 | Imagem Base64 ausente | Provedor retornou URL ou texto | Trocar para outro modelo de imagem |
 | Custo maior que esperado | Budget/estimativa incorreta | Revisar `ModelSelection` e `GenerationAttempt.CostUsd` |
 | Todos os modelos falham (`ALL_MODELS_FAILED`) | Catalogo/config invalidos | Verificar `TEXT_MODEL_ID`/`IMAGE_MODEL_ID` e logs de fallback |
+| Job de video `failed`: "output audio may be related to copyright restrictions" | Filtro de copyright do audio gerado pelo Seedance (intermitente; falha sem custo, `usage: null`) | Nada a fazer: o Worker avanca para o proximo modelo da cadeia (`heygen/heygen-video-1`, ~USD 0,02/s). `VIDEO_GENERATE_AUDIO=false` evita a recusa, com Reels sem audio |
 
 ---
 
